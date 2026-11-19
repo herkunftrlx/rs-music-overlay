@@ -299,7 +299,7 @@ fn upload_rgba_to_d2d(
     img: &RgbaImage,
 ) -> windows::core::Result<ID2D1Bitmap> {
     let mut pbgra = Vec::with_capacity(img.pixels.len());
-    for px in img.pixels.chunks_exact(4) {
+    for px in img.pixels.as_chunks::<4>().0 {
         let a = px[3] as u16;
         let r = ((px[0] as u16 * a) / 255) as u8;
         let g = ((px[1] as u16 * a) / 255) as u8;

@@ -344,8 +344,12 @@ impl OverlayStateMachine {
         };
 
         self.last_opacity = opacity;
-        if matches!(self.phase, VisibilityPhase::Hidden) || opacity <= 0.001 {
+        if matches!(self.phase, VisibilityPhase::Hidden) {
             self.cadence = RedrawCadence::Idle;
+            return self.hidden_snapshot();
+        }
+        if opacity <= 0.001 {
+            self.recompute_cadence(now_ms);
             return self.hidden_snapshot();
         }
 
@@ -579,6 +583,17 @@ mod tests {
         sm.set_move_mode(true, 400);
         let frame = sm.tick(450, 450);
         assert!(frame.visible && frame.move_mode && frame.is_placeholder);
+    }
+
+    #[test]
+    fn tick_at_same_ms_as_show_preserves_active30hz_timer() {
+        let mut sm = OverlayStateMachine::new(true);
+        sm.on_media_update(Some(snap("Montagem Lunar Diamante", PlaybackStatus::Playing)), 1000);
+        // Immediate render in the exact same millisecond must NEVER kill the animation timer
+        let _ = sm.tick(1000, 1000);
+        assert_eq!(sm.cadence(), RedrawCadence::Active30Hz);
+        let next = sm.tick(1033, 1033);
+        assert!(next.visible && next.opacity > 0.0);
     }
 
     #[test]
