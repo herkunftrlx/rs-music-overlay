@@ -1,4 +1,5 @@
 use crate::config::{OverlayConfig, ScalePreset, SourceFilter, ThemeMode};
+use std::cell::Cell;
 use std::ptr::null_mut;
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::Graphics::Gdi::{
@@ -172,17 +173,23 @@ pub fn create_procedural_icon() -> windows::core::Result<HICON> {
 pub struct TrayIcon {
     hwnd: HWND,
     hicon: HICON,
+    removed: Cell<bool>,
 }
 
 impl TrayIcon {
     pub fn create(hwnd: HWND) -> windows::core::Result<Self> {
         let hicon = create_procedural_icon()?;
-        let tray = Self { hwnd, hicon };
+        let tray = Self {
+            hwnd,
+            hicon,
+            removed: Cell::new(false),
+        };
         tray.add_to_shell("rs-music-overlay");
         Ok(tray)
     }
 
     pub fn re_add(&self, tooltip: &str) {
+        self.removed.set(false);
         self.add_to_shell(tooltip);
     }
 
@@ -202,7 +209,28 @@ impl TrayIcon {
         }
     }
 
+    pub fn remove(&self) -> bool {
+        if self.removed.replace(true) {
+            return false;
+        }
+        if !self.hwnd.is_invalid() {
+            let nid = NOTIFYICONDATAW {
+                cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+                hWnd: self.hwnd,
+                uID: TRAY_UID,
+                ..Default::default()
+            };
+            unsafe {
+                let _ = Shell_NotifyIconW(NIM_DELETE, &nid);
+            }
+        }
+        true
+    }
+
     pub fn set_tooltip(&self, text: &str) {
+        if self.removed.get() {
+            return;
+        }
         let nid = NOTIFYICONDATAW {
             cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
             hWnd: self.hwnd,
@@ -215,146 +243,139 @@ impl TrayIcon {
             let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
         }
     }
-
-    pub fn show_context_menu(
-        &self,
-        hwnd: HWND,
-        cfg: &OverlayConfig,
-        manual_hidden: bool,
-        move_mode: bool,
-    ) {
-        unsafe {
-            let Ok(menu) = CreatePopupMenu() else {
-                return;
-            };
-            let Ok(src_menu) = CreatePopupMenu() else {
-                let _ = DestroyMenu(menu);
-                return;
-            };
-            let Ok(theme_menu) = CreatePopupMenu() else {
-                let _ = DestroyMenu(src_menu);
-                let _ = DestroyMenu(menu);
-                return;
-            };
-            let Ok(scale_menu) = CreatePopupMenu() else {
-                let _ = DestroyMenu(theme_menu);
-                let _ = DestroyMenu(src_menu);
-                let _ = DestroyMenu(menu);
-                return;
-            };
-
-            let check = |cond: bool| if cond { MF_STRING | MF_CHECKED } else { MF_STRING | MF_UNCHECKED };
-
-            let _ = AppendMenuW(
-                menu,
-                check(!manual_hidden),
-                CMD_TOGGLE_VIS,
-                w!("Göster / Gizle (Ctrl+Alt+M)"),
-            );
-            let _ = AppendMenuW(
-                menu,
-                check(move_mode),
-                CMD_TOGGLE_MOVE,
-                w!("Konumu Taşı / Kilitle (Ctrl+Alt+L)"),
-            );
-            let _ = AppendMenuW(menu, MF_STRING, CMD_RESET_POS, w!("Sağ Üste Sıfırla"));
-            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-
-            let _ = AppendMenuW(
-                menu,
-                check(cfg.auto_hide_on_pause),
-                CMD_AUTO_HIDE,
-                w!("Duraklatınca Gizle"),
-            );
-
-            let _ = AppendMenuW(
-                src_menu,
-                check(cfg.source_filter == SourceFilter::AllMedia),
-                CMD_SRC_ALL,
-                w!("Tüm Medyalar"),
-            );
-            let _ = AppendMenuW(
-                src_menu,
-                check(cfg.source_filter == SourceFilter::SpotifyOnly),
-                CMD_SRC_SPOTIFY,
-                w!("Sadece Spotify"),
-            );
-            let _ = AppendMenuW(menu, MF_POPUP, src_menu.0 as usize, w!("Kaynak"));
-
-            let _ = AppendMenuW(
-                theme_menu,
-                check(cfg.theme == ThemeMode::Adaptive),
-                CMD_THEME_ADAPTIVE,
-                w!("Kapak Rengi (Adaptive)"),
-            );
-            let _ = AppendMenuW(
-                theme_menu,
-                check(cfg.theme == ThemeMode::DarkGlass),
-                CMD_THEME_DARK,
-                w!("Koyu Cam"),
-            );
-            let _ = AppendMenuW(
-                theme_menu,
-                check(cfg.theme == ThemeMode::Sunset),
-                CMD_THEME_SUNSET,
-                w!("Sunset"),
-            );
-            let _ = AppendMenuW(menu, MF_POPUP, theme_menu.0 as usize, w!("Tema"));
-
-            let _ = AppendMenuW(
-                scale_menu,
-                check(cfg.scale == ScalePreset::Small),
-                CMD_SCALE_SMALL,
-                w!("Küçük"),
-            );
-            let _ = AppendMenuW(
-                scale_menu,
-                check(cfg.scale == ScalePreset::Medium),
-                CMD_SCALE_MEDIUM,
-                w!("Orta"),
-            );
-            let _ = AppendMenuW(
-                scale_menu,
-                check(cfg.scale == ScalePreset::Large),
-                CMD_SCALE_LARGE,
-                w!("Büyük"),
-            );
-            let _ = AppendMenuW(menu, MF_POPUP, scale_menu.0 as usize, w!("Boyut"));
-
-            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-            let _ = AppendMenuW(menu, MF_STRING, CMD_EXIT, w!("Çıkış"));
-
-            let mut pt = POINT::default();
-            let _ = GetCursorPos(&mut pt);
-            let _ = SetForegroundWindow(hwnd);
-            let _ = TrackPopupMenu(
-                menu,
-                TPM_RIGHTBUTTON | TPM_BOTTOMALIGN,
-                pt.x,
-                pt.y,
-                None,
-                hwnd,
-                None,
-            );
-            let _ = PostMessageW(Some(hwnd), WM_NULL, Default::default(), Default::default());
-            let _ = DestroyMenu(menu);
-            let _ = HMENU(null_mut());
-        }
-    }
 }
 
 impl Drop for TrayIcon {
     fn drop(&mut self) {
-        let nid = NOTIFYICONDATAW {
-            cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
-            hWnd: self.hwnd,
-            uID: TRAY_UID,
-            ..Default::default()
-        };
+        let _ = self.remove();
         unsafe {
-            let _ = Shell_NotifyIconW(NIM_DELETE, &nid);
             let _ = DestroyIcon(self.hicon);
         }
+    }
+}
+
+pub fn show_context_menu(
+    hwnd: HWND,
+    cfg: &OverlayConfig,
+    manual_hidden: bool,
+    move_mode: bool,
+) {
+    unsafe {
+        let Ok(menu) = CreatePopupMenu() else {
+            return;
+        };
+        let Ok(src_menu) = CreatePopupMenu() else {
+            let _ = DestroyMenu(menu);
+            return;
+        };
+        let Ok(theme_menu) = CreatePopupMenu() else {
+            let _ = DestroyMenu(src_menu);
+            let _ = DestroyMenu(menu);
+            return;
+        };
+        let Ok(scale_menu) = CreatePopupMenu() else {
+            let _ = DestroyMenu(theme_menu);
+            let _ = DestroyMenu(src_menu);
+            let _ = DestroyMenu(menu);
+            return;
+        };
+
+        let check = |cond: bool| if cond { MF_STRING | MF_CHECKED } else { MF_STRING | MF_UNCHECKED };
+
+        let _ = AppendMenuW(
+            menu,
+            check(!manual_hidden),
+            CMD_TOGGLE_VIS,
+            w!("Göster / Gizle (Ctrl+Alt+M)"),
+        );
+        let _ = AppendMenuW(
+            menu,
+            check(move_mode),
+            CMD_TOGGLE_MOVE,
+            w!("Konumu Taşı / Kilitle (Ctrl+Alt+L)"),
+        );
+        let _ = AppendMenuW(menu, MF_STRING, CMD_RESET_POS, w!("Sağ Üste Sıfırla"));
+        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+
+        let _ = AppendMenuW(
+            menu,
+            check(cfg.auto_hide_on_pause),
+            CMD_AUTO_HIDE,
+            w!("Duraklatınca Gizle"),
+        );
+
+        let _ = AppendMenuW(
+            src_menu,
+            check(cfg.source_filter == SourceFilter::AllMedia),
+            CMD_SRC_ALL,
+            w!("Tüm Medyalar"),
+        );
+        let _ = AppendMenuW(
+            src_menu,
+            check(cfg.source_filter == SourceFilter::SpotifyOnly),
+            CMD_SRC_SPOTIFY,
+            w!("Sadece Spotify"),
+        );
+        let _ = AppendMenuW(menu, MF_POPUP, src_menu.0 as usize, w!("Kaynak"));
+
+        let _ = AppendMenuW(
+            theme_menu,
+            check(cfg.theme == ThemeMode::Adaptive),
+            CMD_THEME_ADAPTIVE,
+            w!("Kapak Rengi (Adaptive)"),
+        );
+        let _ = AppendMenuW(
+            theme_menu,
+            check(cfg.theme == ThemeMode::DarkGlass),
+            CMD_THEME_DARK,
+            w!("Koyu Cam"),
+        );
+        let _ = AppendMenuW(
+            theme_menu,
+            check(cfg.theme == ThemeMode::Sunset),
+            CMD_THEME_SUNSET,
+            w!("Sunset"),
+        );
+        let _ = AppendMenuW(menu, MF_POPUP, theme_menu.0 as usize, w!("Tema"));
+
+        let _ = AppendMenuW(
+            scale_menu,
+            check(cfg.scale == ScalePreset::Small),
+            CMD_SCALE_SMALL,
+            w!("Küçük"),
+        );
+        let _ = AppendMenuW(
+            scale_menu,
+            check(cfg.scale == ScalePreset::Medium),
+            CMD_SCALE_MEDIUM,
+            w!("Orta"),
+        );
+        let _ = AppendMenuW(
+            scale_menu,
+            check(cfg.scale == ScalePreset::Large),
+            CMD_SCALE_LARGE,
+            w!("Büyük"),
+        );
+        let _ = AppendMenuW(menu, MF_POPUP, scale_menu.0 as usize, w!("Boyut"));
+
+        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+        let _ = AppendMenuW(menu, MF_STRING, CMD_EXIT, w!("Çıkış"));
+
+        let mut pt = POINT::default();
+        let _ = GetCursorPos(&mut pt);
+        let _ = SetForegroundWindow(hwnd);
+        let _ = TrackPopupMenu(
+            menu,
+            TPM_RIGHTBUTTON | TPM_BOTTOMALIGN,
+            pt.x,
+            pt.y,
+            None,
+            hwnd,
+            None,
+        );
+        let _ = PostMessageW(Some(hwnd), WM_NULL, Default::default(), Default::default());
+        let _ = DestroyMenu(menu);
+        let _ = HMENU(null_mut());
     }
 }
 
@@ -379,5 +400,20 @@ mod tests {
         assert_eq!(buf[127], 0);
         let nul_pos = buf.iter().position(|&c| c == 0).unwrap();
         assert!(String::from_utf16(&buf[..nul_pos]).is_ok());
+    }
+
+    #[test]
+    fn tray_remove_is_idempotent_and_free_menu_fn_exists() {
+        let hicon = create_procedural_icon().unwrap();
+        let tray = TrayIcon {
+            hwnd: HWND(null_mut()),
+            hicon,
+            removed: Cell::new(false),
+        };
+        // First remove runs NIM_DELETE; second remove is a no-op returning false
+        assert!(tray.remove());
+        assert!(!tray.remove());
+        // Verify standalone free function signature compiles without holding &TrayIcon
+        let _fn_ptr: fn(HWND, &OverlayConfig, bool, bool) = show_context_menu;
     }
 }

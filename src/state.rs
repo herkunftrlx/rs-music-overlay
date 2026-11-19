@@ -29,10 +29,12 @@ pub struct RenderSnapshot {
     pub slide_x: f32,
     pub crossfade: f32,
     pub prev_cover: Option<Arc<RgbaImage>>,
+    pub prev_cover_hash: u64,
     pub track_title: String,
     pub artist: String,
     pub status: PlaybackStatus,
     pub cover: Option<Arc<RgbaImage>>,
+    pub cover_hash: u64,
     pub accent: Rgb,
     pub progress: Option<(u64, u64)>,
     pub marquee_offset_px: f32,
@@ -55,8 +57,10 @@ pub struct OverlayStateMachine {
     auto_hide_on_pause: bool,
     manual_hidden: bool,
     move_mode: bool,
+    scale: f32,
     media: Option<MediaSnapshot>,
     prev_cover: Option<Arc<RgbaImage>>,
+    prev_cover_hash: u64,
     crossfade_start_ms: Option<u64>,
     phase: VisibilityPhase,
     last_opacity: f32,
@@ -79,8 +83,10 @@ impl OverlayStateMachine {
             auto_hide_on_pause,
             manual_hidden: false,
             move_mode: false,
+            scale: 1.0,
             media: None,
             prev_cover: None,
+            prev_cover_hash: 0,
             crossfade_start_ms: None,
             phase: VisibilityPhase::Hidden,
             last_opacity: 0.0,
@@ -157,6 +163,10 @@ impl OverlayStateMachine {
         self.move_mode
     }
 
+    pub fn set_scale(&mut self, scale: f32) {
+        self.scale = scale.clamp(0.5, 3.0);
+    }
+
     pub fn set_title_overflow(&mut self, text_width_px: f32, slot_width_px: f32) {
         let was_overflow = self.title_width_px > self.slot_width_px + 1.0;
         let is_overflow = text_width_px > slot_width_px + 1.0;
@@ -175,6 +185,7 @@ impl OverlayStateMachine {
         match snapshot {
             None => {
                 self.media = None;
+                self.title_width_px = 0.0;
                 self.marquee_origin_ms = None;
                 self.marquee_scrolling_now = false;
                 if matches!(self.phase, VisibilityPhase::Hidden) {
@@ -187,21 +198,28 @@ impl OverlayStateMachine {
                 }
             }
             Some(new_media) => {
-                let track_changed = self.media.as_ref().is_none_or(|old| {
-                    old.title != new_media.title
-                        || old.artist != new_media.artist
-                        || old.cover_hash != new_media.cover_hash
-                });
+                let title_changed = self
+                    .media
+                    .as_ref()
+                    .is_none_or(|old| old.title != new_media.title);
+                let track_changed = title_changed
+                    || self.media.as_ref().is_none_or(|old| {
+                        old.artist != new_media.artist || old.cover_hash != new_media.cover_hash
+                    });
 
-                if track_changed {
-                    if !matches!(self.phase, VisibilityPhase::Hidden)
-                        && let Some(old) = &self.media
-                    {
-                        self.prev_cover = old.cover.clone();
-                        self.crossfade_start_ms = Some(now_ms);
-                    }
+                if title_changed {
+                    self.title_width_px = 0.0;
                     self.marquee_origin_ms = Some(now_ms);
                     self.marquee_scrolling_now = false;
+                }
+
+                if track_changed
+                    && !matches!(self.phase, VisibilityPhase::Hidden)
+                    && let Some(old) = &self.media
+                {
+                    self.prev_cover = old.cover.clone();
+                    self.prev_cover_hash = old.cover_hash;
+                    self.crossfade_start_ms = Some(now_ms);
                 }
 
                 let status = new_media.status;
@@ -255,10 +273,12 @@ impl OverlayStateMachine {
                     slide_x: 0.0,
                     crossfade: 1.0,
                     prev_cover: None,
+                    prev_cover_hash: 0,
                     track_title: m.title.clone(),
                     artist: m.artist.clone(),
                     status: m.status,
                     cover: m.cover.clone(),
+                    cover_hash: m.cover_hash,
                     accent: m.accent,
                     progress,
                     marquee_offset_px: 0.0,
@@ -274,10 +294,12 @@ impl OverlayStateMachine {
                 slide_x: 0.0,
                 crossfade: 1.0,
                 prev_cover: None,
+                prev_cover_hash: 0,
                 track_title: "rs-music-overlay".to_string(),
                 artist: "Sürükle • Kilitlemek için Esc / Sağ Tık".to_string(),
                 status: PlaybackStatus::Paused,
                 cover: None,
+                cover_hash: 0,
                 accent: DEFAULT_ADAPTIVE_ACCENT,
                 progress: None,
                 marquee_offset_px: 0.0,
@@ -360,6 +382,7 @@ impl OverlayStateMachine {
                 if elapsed >= CROSSFADE_DURATION_MS {
                     self.crossfade_start_ms = None;
                     self.prev_cover = None;
+                    self.prev_cover_hash = 0;
                     1.0
                 } else {
                     ease_out_cubic(elapsed as f32 / CROSSFADE_DURATION_MS as f32)
@@ -368,7 +391,7 @@ impl OverlayStateMachine {
             None => 1.0,
         };
 
-        // Advance marquee
+        // Advance marquee (scaled to match render.rs gap & velocity)
         let overflow = self.title_width_px > self.slot_width_px + 1.0;
         let (marquee_active, marquee_offset_px) = if overflow
             && self.media.as_ref().is_some_and(|m| m.status == PlaybackStatus::Playing)
@@ -380,13 +403,14 @@ impl OverlayStateMachine {
                 (true, 0.0)
             } else {
                 let after_init = (elapsed - MARQUEE_INITIAL_HOLD_MS) as f32;
-                let cycle_px = self.title_width_px + MARQUEE_GAP_PX;
-                let scroll_ms = (cycle_px / MARQUEE_SPEED_PX_PER_SEC) * 1000.0;
+                let scaled_speed = MARQUEE_SPEED_PX_PER_SEC * self.scale;
+                let cycle_px = self.title_width_px + MARQUEE_GAP_PX * self.scale;
+                let scroll_ms = (cycle_px / scaled_speed) * 1000.0;
                 let period_ms = scroll_ms + MARQUEE_LOOP_HOLD_MS as f32;
                 let pos_in_period = after_init % period_ms.max(1.0);
                 if pos_in_period < scroll_ms {
                     self.marquee_scrolling_now = true;
-                    (true, (pos_in_period / 1000.0) * MARQUEE_SPEED_PX_PER_SEC)
+                    (true, (pos_in_period / 1000.0) * scaled_speed)
                 } else {
                     self.marquee_scrolling_now = false;
                     (true, 0.0)
@@ -406,10 +430,12 @@ impl OverlayStateMachine {
                 slide_x,
                 crossfade: 1.0,
                 prev_cover: None,
+                prev_cover_hash: 0,
                 track_title: String::new(),
                 artist: String::new(),
                 status: PlaybackStatus::Stopped,
                 cover: None,
+                cover_hash: 0,
                 accent: DEFAULT_ADAPTIVE_ACCENT,
                 progress: None,
                 marquee_offset_px: 0.0,
@@ -433,10 +459,12 @@ impl OverlayStateMachine {
             slide_x,
             crossfade,
             prev_cover: self.prev_cover.clone(),
+            prev_cover_hash: self.prev_cover_hash,
             track_title: m.title.clone(),
             artist: m.artist.clone(),
             status: m.status,
             cover: m.cover.clone(),
+            cover_hash: m.cover_hash,
             accent: m.accent,
             progress,
             marquee_offset_px,
@@ -502,10 +530,12 @@ impl OverlayStateMachine {
             slide_x: 0.0,
             crossfade: 1.0,
             prev_cover: None,
+            prev_cover_hash: 0,
             track_title: String::new(),
             artist: String::new(),
             status: PlaybackStatus::Stopped,
             cover: None,
+            cover_hash: 0,
             accent: DEFAULT_ADAPTIVE_ACCENT,
             progress: None,
             marquee_offset_px: 0.0,
@@ -606,5 +636,23 @@ mod tests {
         let scrolled = sm.tick(3300, 3300);
         assert!(scrolled.marquee_active && scrolled.marquee_offset_px > 20.0);
         assert_eq!(sm.cadence(), RedrawCadence::Active30Hz);
+    }
+
+    #[test]
+    fn marquee_resets_overflow_on_title_change_and_scales_cycle() {
+        let mut sm = OverlayStateMachine::new(true);
+        sm.set_scale(1.2);
+        sm.on_media_update(Some(snap("Çok Uzun Bir Şarkı İsmi Testi", PlaybackStatus::Playing)), 0);
+        let _ = sm.tick(300, 300);
+        sm.set_title_overflow(400.0, 273.6);
+        // At 3000ms (1.0s past 2.0s hold), scaled speed is 32.0 * 1.2 = 38.4 px/s
+        let f_scaled = sm.tick(3000, 3000);
+        assert!((f_scaled.marquee_offset_px - 38.4).abs() < 0.5);
+
+        // Switching to a short title must clear overflow immediately on frame 0
+        sm.on_media_update(Some(snap("Kısa", PlaybackStatus::Playing)), 3500);
+        let f_short = sm.tick(3500, 3500);
+        assert!(!f_short.marquee_active);
+        assert_eq!(f_short.marquee_offset_px, 0.0);
     }
 }

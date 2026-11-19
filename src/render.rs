@@ -123,6 +123,8 @@ impl Drop for DibSurface {
     }
 }
 
+type CoverCacheKey = (u64, u32, u32);
+
 struct SurfaceResources {
     metrics: CardMetrics,
     wic_bitmap: IWICBitmap,
@@ -132,8 +134,8 @@ struct SurfaceResources {
     artist_fmt: IDWriteTextFormat,
     time_left_fmt: IDWriteTextFormat,
     time_right_fmt: IDWriteTextFormat,
-    cur_cover: Option<(usize, ID2D1Bitmap)>,
-    prev_cover: Option<(usize, ID2D1Bitmap)>,
+    cur_cover: Option<(CoverCacheKey, ID2D1Bitmap)>,
+    prev_cover: Option<(CoverCacheKey, ID2D1Bitmap)>,
 }
 
 pub struct LayeredRenderer {
@@ -331,14 +333,15 @@ fn upload_rgba_to_d2d(
 
 fn ensure_cover_bitmap(
     rt: &ID2D1RenderTarget,
-    slot: &mut Option<(usize, ID2D1Bitmap)>,
+    slot: &mut Option<(CoverCacheKey, ID2D1Bitmap)>,
     img: &Option<Arc<RgbaImage>>,
+    hash: u64,
 ) -> Option<ID2D1Bitmap> {
     let Some(arc) = img else {
         *slot = None;
         return None;
     };
-    let key = Arc::as_ptr(arc) as usize;
+    let key = cover_cache_key(hash, arc.width, arc.height);
     if let Some((cached_key, bmp)) = slot
         && *cached_key == key
     {
@@ -436,8 +439,18 @@ impl LayeredRenderer {
         let s = m.scale;
         let opacity = frame.opacity.clamp(0.0, 1.0);
 
-        let cur_bmp = ensure_cover_bitmap(&self.surface.rt, &mut self.surface.cur_cover, &frame.cover);
-        let prev_bmp = ensure_cover_bitmap(&self.surface.rt, &mut self.surface.prev_cover, &frame.prev_cover);
+        let cur_bmp = ensure_cover_bitmap(
+            &self.surface.rt,
+            &mut self.surface.cur_cover,
+            &frame.cover,
+            frame.cover_hash,
+        );
+        let prev_bmp = ensure_cover_bitmap(
+            &self.surface.rt,
+            &mut self.surface.prev_cover,
+            &frame.prev_cover,
+            frame.prev_cover_hash,
+        );
 
         let accent = match theme {
             ThemeMode::Adaptive => frame.accent,
@@ -640,21 +653,25 @@ impl LayeredRenderer {
                 if let Some(prev) = &prev_bmp
                     && frame.crossfade < 0.999
                 {
+                    let sz = prev.GetSize();
+                    let src = center_square_crop_rect(sz.width, sz.height);
                     rt.DrawBitmap(
                         prev,
                         Some(&cover_rect),
                         (1.0 - frame.crossfade) * opacity,
                         D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
-                        None,
+                        Some(&src),
                     );
                 }
                 if let Some(cur) = &cur_bmp {
+                    let sz = cur.GetSize();
+                    let src = center_square_crop_rect(sz.width, sz.height);
                     rt.DrawBitmap(
                         cur,
                         Some(&cover_rect),
                         frame.crossfade * opacity,
                         D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
-                        None,
+                        Some(&src),
                     );
                 } else {
                     self.draw_music_emblem(rt, cover_rect, accent, opacity, s)?;
@@ -683,8 +700,9 @@ impl LayeredRenderer {
                 };
                 let title_brush = rt.CreateSolidColorBrush(&rgba_f(0xF6, 0xF8, 0xFC, opacity), None)?;
                 if frame.marquee_active {
+                    let left_alpha = marquee_left_fade_alpha(frame.marquee_offset_px);
                     let mask_stops = [
-                        D2D1_GRADIENT_STOP { position: 0.0, color: rgba_f(255, 255, 255, 0.0) },
+                        D2D1_GRADIENT_STOP { position: 0.0, color: rgba_f(255, 255, 255, left_alpha) },
                         D2D1_GRADIENT_STOP { position: 0.04, color: rgba_f(255, 255, 255, 1.0) },
                         D2D1_GRADIENT_STOP { position: 0.92, color: rgba_f(255, 255, 255, 1.0) },
                         D2D1_GRADIENT_STOP { position: 1.0, color: rgba_f(255, 255, 255, 0.0) },
@@ -1034,6 +1052,26 @@ impl LayeredRenderer {
     }
 }
 
+pub fn cover_cache_key(hash: u64, width: u32, height: u32) -> (u64, u32, u32) {
+    (hash, width, height)
+}
+
+pub fn center_square_crop_rect(width: f32, height: f32) -> D2D_RECT_F {
+    let side = width.min(height).max(0.0);
+    let left = (width - side) * 0.5;
+    let top = (height - side) * 0.5;
+    D2D_RECT_F {
+        left,
+        top,
+        right: left + side,
+        bottom: top + side,
+    }
+}
+
+pub fn marquee_left_fade_alpha(offset_px: f32) -> f32 {
+    if offset_px <= 0.5 { 1.0 } else { 0.0 }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1047,10 +1085,12 @@ mod tests {
             slide_x: 0.0,
             crossfade: 1.0,
             prev_cover: None,
+            prev_cover_hash: 0,
             track_title: "Hasret Rüzgârları — İğne Çiçek 🎵".into(),
             artist: "Müslüm Gürses".into(),
             status: PlaybackStatus::Playing,
             cover: None,
+            cover_hash: 0,
             accent: DEFAULT_ADAPTIVE_ACCENT,
             progress: Some((84_000, 297_520)),
             marquee_offset_px: 0.0,
@@ -1096,5 +1136,29 @@ mod tests {
                 r.render_to_buffer(&f, theme).unwrap();
             }
         }
+    }
+
+    #[test]
+    fn center_square_crop_rect_preserves_aspect_ratio_for_non_square_art() {
+        let wide = center_square_crop_rect(480.0, 270.0);
+        assert_eq!((wide.left, wide.top, wide.right, wide.bottom), (105.0, 0.0, 375.0, 270.0));
+        let tall = center_square_crop_rect(200.0, 400.0);
+        assert_eq!((tall.left, tall.top, tall.right, tall.bottom), (0.0, 100.0, 200.0, 300.0));
+        let sq = center_square_crop_rect(300.0, 300.0);
+        assert_eq!((sq.left, sq.top, sq.right, sq.bottom), (0.0, 0.0, 300.0, 300.0));
+    }
+
+    #[test]
+    fn stationary_marquee_keeps_left_edge_unmasked() {
+        assert_eq!(marquee_left_fade_alpha(0.0), 1.0);
+        assert_eq!(marquee_left_fade_alpha(0.2), 1.0);
+        assert_eq!(marquee_left_fade_alpha(4.0), 0.0);
+    }
+
+    #[test]
+    fn cover_cache_key_uses_content_hash_not_raw_pointer() {
+        // Test helper ensure_cover_cache_key distinguishes identical dims with different hashes
+        assert_ne!(cover_cache_key(111, 64, 64), cover_cache_key(222, 64, 64));
+        assert_eq!(cover_cache_key(111, 64, 64), cover_cache_key(111, 64, 64));
     }
 }

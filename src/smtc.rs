@@ -5,6 +5,7 @@ use crate::config::{Rgb, SourceFilter};
 use crate::media::{
     MediaSnapshot, MediaTimeline, PlaybackStatus, RawSession, normalize_title, select_best_session,
 };
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
@@ -203,10 +204,13 @@ impl SessionRegistration {
     fn attach(
         session: GlobalSystemMediaTransportControlsSession,
         signal: &Arc<WakeSignal>,
+        media_props_dirty: &Arc<AtomicBool>,
     ) -> Self {
         let s1 = Arc::clone(signal);
+        let d1 = Arc::clone(media_props_dirty);
         let media_token = session
             .MediaPropertiesChanged(&TypedEventHandler::new(move |_, _| {
+                d1.store(true, Ordering::Release);
                 s1.notify();
                 Ok(())
             }))
@@ -260,14 +264,6 @@ fn ticks_to_ms(ticks: i64) -> u64 {
     (ticks.max(0) / 10_000) as u64
 }
 
-fn winrt_datetime_to_unix_ms(universal_time: i64) -> i64 {
-    if universal_time <= FILETIME_UNIX_EPOCH_TICKS {
-        now_unix_ms()
-    } else {
-        (universal_time - FILETIME_UNIX_EPOCH_TICKS) / 10_000
-    }
-}
-
 fn map_playback_status(
     status: GlobalSystemMediaTransportControlsSessionPlaybackStatus,
 ) -> PlaybackStatus {
@@ -301,6 +297,7 @@ fn read_thumbnail_bytes(thumb: &IRandomAccessStreamReference) -> Option<Vec<u8>>
 
 struct SessionEntry {
     raw: RawSession,
+    raw_universal_time: i64,
     thumbnail: Option<IRandomAccessStreamReference>,
 }
 
@@ -359,20 +356,23 @@ fn collect_sessions(
             None => (String::new(), String::new(), String::new(), None),
         };
 
-        let timeline = session
+        let (timeline, raw_universal_time) = session
             .GetTimelineProperties()
             .ok()
-            .map(|tl| MediaTimeline {
-                start_ms: tl.StartTime().map(|t| ticks_to_ms(t.Duration)).unwrap_or(0),
-                position_ms: tl.Position().map(|t| ticks_to_ms(t.Duration)).unwrap_or(0),
-                end_ms: tl.EndTime().map(|t| ticks_to_ms(t.Duration)).unwrap_or(0),
-                last_updated_unix_ms: tl
-                    .LastUpdatedTime()
-                    .map(|dt| winrt_datetime_to_unix_ms(dt.UniversalTime))
-                    .unwrap_or_else(|_| now_unix_ms()),
-                playback_rate,
+            .map(|tl| {
+                let raw_ut = tl.LastUpdatedTime().map(|dt| dt.UniversalTime).unwrap_or(0);
+                (
+                    MediaTimeline {
+                        start_ms: tl.StartTime().map(|t| ticks_to_ms(t.Duration)).unwrap_or(0),
+                        position_ms: tl.Position().map(|t| ticks_to_ms(t.Duration)).unwrap_or(0),
+                        end_ms: tl.EndTime().map(|t| ticks_to_ms(t.Duration)).unwrap_or(0),
+                        last_updated_unix_ms: 0,
+                        playback_rate,
+                    },
+                    raw_ut,
+                )
             })
-            .unwrap_or_default();
+            .unwrap_or_else(|| (MediaTimeline::default(), 0));
 
         *order_counter += 1;
         out.push(SessionEntry {
@@ -386,6 +386,7 @@ fn collect_sessions(
                 timeline,
                 updated_order: *order_counter,
             },
+            raw_universal_time,
             thumbnail,
         });
     }
@@ -396,6 +397,7 @@ fn collect_sessions(
 fn attach_all_sessions(
     manager: &GlobalSystemMediaTransportControlsSessionManager,
     signal: &Arc<WakeSignal>,
+    media_props_dirty: &Arc<AtomicBool>,
     registrations: &mut Vec<SessionRegistration>,
 ) {
     for reg in registrations.drain(..) {
@@ -405,7 +407,11 @@ fn attach_all_sessions(
         let count = list.Size().unwrap_or(0);
         for idx in 0..count {
             if let Ok(session) = list.GetAt(idx) {
-                registrations.push(SessionRegistration::attach(session, signal));
+                registrations.push(SessionRegistration::attach(
+                    session,
+                    signal,
+                    media_props_dirty,
+                ));
             }
         }
     }
@@ -445,21 +451,26 @@ fn worker_loop(
     };
 
     let sessions_dirty = Arc::new(Mutex::new(true));
+    let media_props_dirty = Arc::new(AtomicBool::new(true));
     let sig_sess = Arc::clone(&signal);
     let dirty_sess = Arc::clone(&sessions_dirty);
+    let mpd_sess = Arc::clone(&media_props_dirty);
     let sessions_token = manager
         .SessionsChanged(&TypedEventHandler::new(move |_, _| {
             if let Ok(mut g) = dirty_sess.lock() {
                 *g = true;
             }
+            mpd_sess.store(true, Ordering::Release);
             sig_sess.notify();
             Ok(())
         }))
         .unwrap_or(0);
 
     let sig_cur = Arc::clone(&signal);
+    let mpd_cur = Arc::clone(&media_props_dirty);
     let current_token = manager
         .CurrentSessionChanged(&TypedEventHandler::new(move |_, _| {
+            mpd_cur.store(true, Ordering::Release);
             sig_cur.notify();
             Ok(())
         }))
@@ -477,9 +488,11 @@ fn worker_loop(
             match cmd {
                 SmtcCommand::SetFilter(f) => {
                     filter = f;
+                    media_props_dirty.store(true, Ordering::Release);
                     force_emit = true;
                 }
                 SmtcCommand::ForceRefresh => {
+                    media_props_dirty.store(true, Ordering::Release);
                     force_emit = true;
                 }
                 SmtcCommand::Shutdown => {
@@ -506,9 +519,10 @@ fn worker_loop(
             })
             .unwrap_or(false);
         if need_reattach {
-            attach_all_sessions(&manager, &signal, &mut registrations);
+            attach_all_sessions(&manager, &signal, &media_props_dirty, &mut registrations);
         }
 
+        let props_dirty = media_props_dirty.swap(false, Ordering::AcqRel);
         let entries = collect_sessions(&manager, &mut order_counter);
         let raw_sessions: Vec<RawSession> = entries.iter().map(|e| e.raw.clone()).collect();
         let chosen_idx = select_best_session(&raw_sessions, filter, last_active_app.as_deref())
@@ -530,27 +544,39 @@ fn worker_loop(
                 entry.raw.artist.clone(),
                 entry.raw.album.clone(),
             );
+            let has_thumb = entry.thumbnail.is_some();
 
-            let (cover, cover_hash, accent) = if let Some(cached) = &cached_art
-                && cached.track_key == track_key
-            {
-                (cached.cover.clone(), cached.hash, cached.accent)
+            let (cover, cover_hash, accent) = if !should_fetch_thumbnail(
+                cached_art.as_ref(),
+                &track_key,
+                has_thumb,
+                props_dirty,
+            ) {
+                match &cached_art {
+                    Some(c) if c.track_key == track_key => (c.cover.clone(), c.hash, c.accent),
+                    _ => (None, 0, DEFAULT_ADAPTIVE_ACCENT),
+                }
             } else {
-                let decoded_art = entry
+                let fetched = entry
                     .thumbnail
                     .as_ref()
-                    .and_then(read_thumbnail_bytes)
-                    .and_then(|bytes| {
+                    .and_then(read_thumbnail_bytes);
+                let (cover, hash, accent) = match fetched {
+                    Some(bytes) => {
                         let h = hash_bytes(&bytes);
-                        decode_image_bytes_wic(&bytes).map(|img| {
+                        if let Some(c) = &cached_art
+                            && c.cover.is_some()
+                            && c.hash == h
+                        {
+                            (c.cover.clone(), c.hash, c.accent)
+                        } else if let Some(img) = decode_image_bytes_wic(&bytes) {
                             let cropped = crop_letterbox(&img);
-                            let accent = extract_accent_color(&cropped);
-                            (Arc::new(cropped), h, accent)
-                        })
-                    });
-
-                let (cover, hash, accent) = match decoded_art {
-                    Some((img, h, acc)) => (Some(img), h, acc),
+                            let acc = extract_accent_color(&cropped);
+                            (Some(Arc::new(cropped)), h, acc)
+                        } else {
+                            (None, 0, DEFAULT_ADAPTIVE_ACCENT)
+                        }
+                    }
                     None => (None, 0, DEFAULT_ADAPTIVE_ACCENT),
                 };
 
@@ -563,13 +589,36 @@ fn worker_loop(
                 (cover, hash, accent)
             };
 
+            let normalized_title = normalize_title(&entry.raw.title);
+            let prev_tl = last_emitted.as_ref().and_then(|o| o.as_ref()).map(|m| {
+                (
+                    m.app_id.as_str(),
+                    m.title.as_str(),
+                    m.timeline.position_ms,
+                    m.status,
+                    m.timeline.last_updated_unix_ms,
+                )
+            });
+            let mut timeline = entry.raw.timeline;
+            timeline.last_updated_unix_ms = resolve_timeline_timestamp(
+                entry.raw_universal_time,
+                prev_tl,
+                (
+                    entry.raw.app_id.as_str(),
+                    normalized_title.as_str(),
+                    timeline.position_ms,
+                    entry.raw.status,
+                ),
+                now_unix_ms(),
+            );
+
             MediaSnapshot {
                 app_id: entry.raw.app_id.clone(),
                 status: entry.raw.status,
-                title: normalize_title(&entry.raw.title),
+                title: normalized_title,
                 artist: entry.raw.artist.trim().to_string(),
                 album: entry.raw.album.trim().to_string(),
-                timeline: entry.raw.timeline,
+                timeline,
                 cover,
                 cover_hash,
                 accent,
@@ -602,6 +651,41 @@ fn worker_loop(
     }
 }
 
+fn should_fetch_thumbnail(
+    cached: Option<&CachedArt>,
+    track_key: &(String, String, String, String),
+    has_thumbnail: bool,
+    media_props_dirty: bool,
+) -> bool {
+    if !has_thumbnail {
+        return false;
+    }
+    match cached {
+        None => true,
+        Some(c) => c.track_key != *track_key || c.cover.is_none() || media_props_dirty,
+    }
+}
+
+fn resolve_timeline_timestamp(
+    universal_time: i64,
+    prev: Option<(&str, &str, u64, PlaybackStatus, i64)>,
+    current: (&str, &str, u64, PlaybackStatus),
+    now_ms: i64,
+) -> i64 {
+    if universal_time > FILETIME_UNIX_EPOCH_TICKS {
+        return (universal_time - FILETIME_UNIX_EPOCH_TICKS) / 10_000;
+    }
+    if let Some((p_app, p_title, p_pos, p_status, p_ts)) = prev
+        && p_app == current.0
+        && p_title == current.1
+        && p_pos == current.2
+        && p_status == current.3
+    {
+        return p_ts;
+    }
+    now_ms
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -629,5 +713,39 @@ mod tests {
         worker.force_refresh();
         let _ = rx.recv_timeout(std::time::Duration::from_secs(3));
         drop(worker);
+    }
+
+    #[test]
+    fn art_cache_reloads_on_late_thumbnail_and_media_props_dirty() {
+        let key = ("Spotify.exe".into(), "Track".into(), "Artist".into(), "Album".into());
+        let cached_none = CachedArt {
+            track_key: key.clone(),
+            hash: 0,
+            cover: None,
+            accent: DEFAULT_ADAPTIVE_ACCENT,
+        };
+        // Late-arriving thumbnail with same track_key must trigger fetch
+        assert!(should_fetch_thumbnail(Some(&cached_none), &key, true, false));
+
+        let cached_some = CachedArt {
+            track_key: key.clone(),
+            hash: 1234,
+            cover: Some(Arc::new(RgbaImage { width: 1, height: 1, pixels: vec![0, 0, 0, 255] })),
+            accent: DEFAULT_ADAPTIVE_ACCENT,
+        };
+        // Pure timeline/playback tick with cover already cached skips stream read
+        assert!(!should_fetch_thumbnail(Some(&cached_some), &key, true, false));
+        // MediaPropertiesChanged dirty flag re-checks thumbnail bytes even for same metadata
+        assert!(should_fetch_thumbnail(Some(&cached_some), &key, true, true));
+    }
+
+    #[test]
+    fn unset_last_updated_time_preserves_previous_timestamp_without_poll_churn() {
+        let prev = Some(("Spotify.exe", "Track", 10_000u64, PlaybackStatus::Playing, 100_000i64));
+        let same = ("Spotify.exe", "Track", 10_000u64, PlaybackStatus::Playing);
+        assert_eq!(resolve_timeline_timestamp(0, prev, same, 102_000), 100_000);
+
+        let moved = ("Spotify.exe", "Track", 14_000u64, PlaybackStatus::Playing);
+        assert_eq!(resolve_timeline_timestamp(0, prev, moved, 104_000), 104_000);
     }
 }

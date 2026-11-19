@@ -9,7 +9,7 @@ use rs_music_overlay::state::{OverlayStateMachine, RedrawCadence};
 use rs_music_overlay::tray::{
     CMD_AUTO_HIDE, CMD_EXIT, CMD_RESET_POS, CMD_SCALE_LARGE, CMD_SCALE_MEDIUM, CMD_SCALE_SMALL,
     CMD_SRC_ALL, CMD_SRC_SPOTIFY, CMD_THEME_ADAPTIVE, CMD_THEME_DARK, CMD_THEME_SUNSET,
-    CMD_TOGGLE_MOVE, CMD_TOGGLE_VIS, TrayIcon, WM_TRAYICON,
+    CMD_TOGGLE_MOVE, CMD_TOGGLE_VIS, TrayIcon, WM_TRAYICON, show_context_menu,
 };
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -376,6 +376,7 @@ impl AppState {
                     _ => ScalePreset::Medium,
                 };
                 self.config.scale = preset;
+                self.state.set_scale(preset.factor());
                 if self.renderer.resize(preset).is_ok() {
                     self.recompute_position();
                 }
@@ -436,13 +437,7 @@ unsafe extern "system" fn wnd_proc(
                 })
             });
             if let Some((cfg, manual_hidden, move_mode)) = menu_info {
-                APP.with(|cell| {
-                    if let Ok(g) = cell.try_borrow()
-                        && let Some(app) = g.as_ref()
-                    {
-                        app.tray.show_context_menu(hwnd, &cfg, manual_hidden, move_mode);
-                    }
-                });
+                show_context_menu(hwnd, &cfg, manual_hidden, move_mode);
             }
             return LRESULT(0);
         }
@@ -671,6 +666,13 @@ unsafe extern "system" fn wnd_proc(
             LRESULT(0)
         }
         WM_DESTROY => {
+            APP.with(|cell| {
+                if let Ok(g) = cell.try_borrow()
+                    && let Some(app) = g.as_ref()
+                {
+                    let _ = app.tray.remove();
+                }
+            });
             unsafe {
                 let _ = KillTimer(Some(hwnd), TIMER_RENDER);
                 let _ = KillTimer(Some(hwnd), TIMER_TOPMOST);
@@ -781,7 +783,8 @@ fn main() {
     let taskbar_created_msg = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
     let (smtc_worker, smtc_rx) = SmtcWorker::spawn(hwnd.0 as isize, config.source_filter);
 
-    let state = OverlayStateMachine::new(config.auto_hide_on_pause);
+    let mut state = OverlayStateMachine::new(config.auto_hide_on_pause);
+    state.set_scale(config.scale.factor());
     let app = AppState {
         hwnd,
         config_path,

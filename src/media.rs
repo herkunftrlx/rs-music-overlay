@@ -30,7 +30,7 @@ pub struct RawSession {
     pub updated_order: u64,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct MediaSnapshot {
     pub app_id: String,
     pub status: PlaybackStatus,
@@ -41,6 +41,20 @@ pub struct MediaSnapshot {
     pub cover: Option<Arc<RgbaImage>>,
     pub cover_hash: u64,
     pub accent: Rgb,
+}
+
+impl PartialEq for MediaSnapshot {
+    fn eq(&self, other: &Self) -> bool {
+        self.app_id == other.app_id
+            && self.status == other.status
+            && self.title == other.title
+            && self.artist == other.artist
+            && self.album == other.album
+            && self.timeline == other.timeline
+            && self.cover.is_some() == other.cover.is_some()
+            && self.cover_hash == other.cover_hash
+            && self.accent == other.accent
+    }
 }
 
 fn matches_filter(app_id: &str, filter: SourceFilter) -> bool {
@@ -217,5 +231,30 @@ mod tests {
         assert_eq!(format_timestamp_ms(0), "0:00");
         assert_eq!(format_timestamp_ms(84_000), "1:24");
         assert_eq!(format_timestamp_ms(3_661_000), "1:01:01");
+    }
+
+    #[test]
+    fn media_snapshot_eq_uses_cover_hash_not_pixel_scan() {
+        let img_a = Arc::new(RgbaImage { width: 1, height: 1, pixels: vec![10, 20, 30, 255] });
+        let img_b = Arc::new(RgbaImage { width: 1, height: 1, pixels: vec![99, 88, 77, 255] });
+        let base = MediaSnapshot {
+            app_id: "Spotify.exe".into(),
+            status: PlaybackStatus::Playing,
+            title: "Track".into(),
+            artist: "Artist".into(),
+            album: "Album".into(),
+            timeline: MediaTimeline::default(),
+            cover: Some(img_a),
+            cover_hash: 42,
+            accent: Rgb::new(100, 120, 140),
+        };
+        let mut same_hash = base.clone();
+        same_hash.cover = Some(img_b);
+        // Custom PartialEq compares cover_hash & cover.is_some(), avoiding pixel-by-pixel scans
+        assert_eq!(base, same_hash);
+
+        let mut diff_hash = base.clone();
+        diff_hash.cover_hash = 43;
+        assert_ne!(base, diff_hash);
     }
 }
