@@ -1,6 +1,9 @@
 <img width="286" height="95" alt="Ekran görüntüsü 2026-12-03 214342" src="https://github.com/user-attachments/assets/e68d608b-a4ed-4bf3-a045-9ba695d4e041" />
+
 <img width="1919" height="1079" alt="Ekran görüntüsü 2026-12-03 214556" src="https://github.com/user-attachments/assets/b77a7d9c-d515-4c7d-889e-ef6f53980104" />
+
 <img width="1919" height="1079" alt="Ekran görüntüsü 2026-12-03 214813" src="https://github.com/user-attachments/assets/5daa4fa1-7b50-4bcb-b8fb-c3151cf0c9ad" />
+
 <img width="518" height="369" alt="Ekran görüntüsü 2026-12-03 215029" src="https://github.com/user-attachments/assets/3d70802c-3924-43ac-9d82-97a3e3479105" />
 
 #  rs-music-overlay — Untouchable Top-Right Now-Playing HUD
