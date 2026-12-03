@@ -1,4 +1,4 @@
-# 🦀 rs-music-overlay — Untouchable Top-Right Now-Playing HUD
+#  rs-music-overlay — Untouchable Top-Right Now-Playing HUD
 
 [![Rust](https://img.shields.io/badge/Language-100%25_Pure_Rust-orange?logo=rust)](https://www.rust-lang.org/)
 [![Platform](https://img.shields.io/badge/Platform-Windows_11_x64-0078D6?logo=windows)](https://github.com/herkunftrlx/rs-music-overlay)
@@ -12,22 +12,22 @@ Built for **Borderless Windowed gaming** and **screen recording / Instant Replay
 
 ---
 
-## ✨ Key Highlights
+##  Key Highlights
 
-- **👻 Truly Untouchable (*Click-Through* & Focus-Safe):** Uses native Win32 `WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` + `WM_MOUSEACTIVATE -> MA_NOACTIVATE`. Mouse clicks and aim movements pass straight through to your game or active app, and the overlay stays invisible to `Alt+Tab` and the taskbar.
-- **🎥 Capture & Anti-Cheat Friendly:** Zero DLL injection and zero DirectX/Vulkan hooking — renders cleanly via DWM `UpdateLayeredWindow` (`ULW_ALPHA`, premultiplied BGRA) over Borderless Windowed games and appears directly in NVIDIA App Instant Replay / Desktop Capture recordings.
-- **⚡ Zero GPU Queue Contention & 144Hz Safe:** Uses CPU-software Direct2D (`D2D1_RENDER_TARGET_TYPE_SOFTWARE`) + DirectWrite + WIC on a reusable top-down `DIBSection`. Strictly clamped inside the **Primary Monitor** so multi-monitor mixed-refresh setups never downclock DWM to 60Hz, with adaptive pacing (`0 Hz` idle / `10 Hz` playing / `30 Hz` animations & marquee).
-- **🎵 Native Windows SMTC (Zero API Keys / Zero Login):** Dedicated COM MTA background worker listens to `GlobalSystemMediaTransportControls` for Spotify Desktop, browsers (YouTube / YouTube Music), Apple Music, VLC, and more — with live timeline extrapolation, Turkish Unicode & color emoji support, and a one-click **"Sadece Spotify"** tray filter.
-- **🎨 Broadcast-Ready Glass Pill Design:**
+- ** Truly Untouchable (*Click-Through* & Focus-Safe):** Uses native Win32 `WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` + `WM_MOUSEACTIVATE -> MA_NOACTIVATE`. Mouse clicks and aim movements pass straight through to your game or active app, and the overlay stays invisible to `Alt+Tab` and the taskbar.
+- ** Capture & Anti-Cheat Friendly:** Zero DLL injection and zero DirectX/Vulkan hooking — renders cleanly via DWM `UpdateLayeredWindow` (`ULW_ALPHA`, premultiplied BGRA) over Borderless Windowed games and appears directly in NVIDIA App Instant Replay / Desktop Capture recordings.
+- ** Zero GPU Queue Contention & 144Hz Safe:** Uses CPU-software Direct2D (`D2D1_RENDER_TARGET_TYPE_SOFTWARE`) + DirectWrite + WIC on a reusable top-down `DIBSection`. Strictly clamped inside the **Primary Monitor** so multi-monitor mixed-refresh setups never downclock DWM to 60Hz, with adaptive pacing (`0 Hz` idle / `10 Hz` playing / `30 Hz` animations & marquee).
+- ** Native Windows SMTC (Zero API Keys / Zero Login):** Dedicated COM MTA background worker listens to `GlobalSystemMediaTransportControls` for Spotify Desktop, browsers (YouTube / YouTube Music), Apple Music, VLC, and more — with live timeline extrapolation, Turkish Unicode & color emoji support, and a one-click **"Sadece Spotify"** tray filter.
+- ** Broadcast-Ready Glass Pill Design:**
   - Obsidian translucent card with soft outer elevation shadow, `56 × 56` rounded album cover (automatically cropping Spotify SMTC's black letterbox borders while preserving dark covers, and aspect-filling non-square 16:9 thumbnails), animated 3-bar equalizer, smooth marquee scroll for long titles, and slim progress bar + tabular timestamps.
   - **3 Themes:** `Kapak Rengi (Adaptive)` *(extracts readable accent color from album art)*, `Koyu Cam` *(Dark Glass)*, and `Sunset` (`#FFB25B` → `#C079F2`).
   - **3 Scale Presets:** `Küçük (0.85x)`, `Orta (1.0x)`, `Büyük (1.2x)`.
   - **Auto-Hide on Pause:** Dims subtly for 5 seconds when paused, then smoothly fades out and sleeps at `0 Hz` until playback resumes.
-- **📦 Single Portable Executable:** ~389 KB standalone `.exe`, zero runtime installers, atomic `MusicOverlayConfig.json` stored beside the executable, single-instance mutex, no automatic startup registry bloat.
+- ** Single Portable Executable:** ~389 KB standalone `.exe`, zero runtime installers, atomic `MusicOverlayConfig.json` stored beside the executable, single-instance mutex, no automatic startup registry bloat.
 
 ---
 
-## 🎮 Controls & Shortcuts
+##  Controls & Shortcuts
 
 | Control | Action |
 |---|---|
@@ -38,7 +38,7 @@ Built for **Borderless Windowed gaming** and **screen recording / Instant Replay
 
 ---
 
-## 🏗️ Architecture
+##  Architecture
 
 ```
 SMTC Worker Thread (COM MTA)               Main UI Thread (Win32 STA)
@@ -53,7 +53,7 @@ GlobalSystemMediaTransportControls  mpsc   Click-Through Topmost HWND
 
 ---
 
-## 🚀 Quick Start
+##  Quick Start
 
 ### Option 1: Portable Binary
 Download the latest `rs-music-overlay.exe` (or `rs-music-overlay-windows-x64.zip`) from [**Releases**](https://github.com/herkunftrlx/rs-music-overlay/releases) and double-click to run.
