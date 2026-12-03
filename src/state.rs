@@ -240,13 +240,13 @@ impl OverlayStateMachine {
                                 paused_since_ms: now_ms,
                                 from_opacity: self.last_opacity.max(PAUSE_DIM_OPACITY),
                             };
-                        } else if matches!(self.phase, VisibilityPhase::Hidden)
+                        } else if matches!(self.phase, VisibilityPhase::Hidden | VisibilityPhase::FadingOut { .. })
                             && !self.auto_hide_on_pause
                             && status == PlaybackStatus::Paused
                         {
                             self.phase = VisibilityPhase::PauseDim {
                                 paused_since_ms: now_ms,
-                                from_opacity: 0.0,
+                                from_opacity: self.last_opacity,
                             };
                         }
                     }
@@ -654,5 +654,23 @@ mod tests {
         let f_short = sm.tick(3500, 3500);
         assert!(!f_short.marquee_active);
         assert_eq!(f_short.marquee_offset_px, 0.0);
+    }
+
+    #[test]
+    fn disabled_auto_hide_rescues_fading_out_when_paused_media_arrives() {
+        let mut sm = OverlayStateMachine::new(false);
+        sm.on_media_update(Some(snap("Şarkı", PlaybackStatus::Playing)), 0);
+        let _ = sm.tick(300, 300);
+
+        // Media disappears briefly -> enters FadingOut
+        sm.on_media_update(None, 500);
+        let mid_fade = sm.tick(620, 620);
+        assert!(mid_fade.visible && mid_fade.opacity > 0.1 && mid_fade.opacity < 1.0);
+
+        // Paused session arrives mid-fade -> must rescue into PauseDim instead of hiding
+        sm.on_media_update(Some(snap("Şarkı", PlaybackStatus::Paused)), 650);
+        let settled = sm.tick(1000, 1000);
+        assert!(settled.visible);
+        assert!((settled.opacity - PAUSE_DIM_OPACITY).abs() < 0.05);
     }
 }

@@ -4,7 +4,7 @@ use rs_music_overlay::config::{OverlayConfig, ScalePreset, SourceFilter, ThemeMo
 use rs_music_overlay::layout::{Rect, clamp_window_pos, compute_window_pos, window_pos_to_margins};
 use rs_music_overlay::media::MediaSnapshot;
 use rs_music_overlay::render::LayeredRenderer;
-use rs_music_overlay::smtc::{SmtcWorker, WM_APP_MEDIA_UPDATE};
+use rs_music_overlay::smtc::{SmtcWorker, WM_APP_MEDIA_UPDATE, run_diagnostics};
 use rs_music_overlay::state::{OverlayStateMachine, RedrawCadence};
 use rs_music_overlay::tray::{
     CMD_AUTO_HIDE, CMD_EXIT, CMD_RESET_POS, CMD_SCALE_LARGE, CMD_SCALE_MEDIUM, CMD_SCALE_SMALL,
@@ -23,6 +23,7 @@ use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
 };
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::HiDpi::{
@@ -710,6 +711,38 @@ unsafe extern "system" fn wnd_proc(
 }
 
 fn main() {
+    if let Some(arg) = std::env::args().nth(1) {
+        match arg.as_str() {
+            "--diagnose" | "--check" => {
+                unsafe {
+                    let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+                }
+                let config_path = OverlayConfig::default_config_path();
+                let config = OverlayConfig::load_from_path(&config_path);
+                println!("config_path={}", config_path.display());
+                println!(
+                    "source_filter={:?} auto_hide_on_pause={} theme={:?} scale={:?}",
+                    config.source_filter, config.auto_hide_on_pause, config.theme, config.scale
+                );
+                println!("{}", run_diagnostics(config.source_filter));
+                return;
+            }
+            "--help" | "-h" => {
+                unsafe {
+                    let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+                }
+                println!("rs-music-overlay — click-through Now Playing HUD");
+                println!();
+                println!("Usage:");
+                println!("  rs-music-overlay.exe             Run overlay HUD");
+                println!("  rs-music-overlay.exe --diagnose  Print SMTC, WASAPI audio, and window fallback diagnostics");
+                println!("  rs-music-overlay.exe --check     Alias for --diagnose");
+                return;
+            }
+            _ => {}
+        }
+    }
+
     let Some(_instance_guard) = SingleInstanceGuard::acquire() else {
         return;
     };

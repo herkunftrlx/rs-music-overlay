@@ -9,6 +9,13 @@ pub enum PlaybackStatus {
     Stopped,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SessionSource {
+    #[default]
+    Smtc,
+    WindowFallback,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MediaTimeline {
     pub start_ms: u64,
@@ -28,6 +35,9 @@ pub struct RawSession {
     pub album: String,
     pub timeline: MediaTimeline,
     pub updated_order: u64,
+    pub source: SessionSource,
+    pub has_active_audio: bool,
+    pub is_changing: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -57,6 +67,110 @@ impl PartialEq for MediaSnapshot {
     }
 }
 
+pub fn app_family(app_id: &str) -> String {
+    let lower = app_id.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return String::new();
+    }
+
+    let file_part = lower.rsplit(['\\', '/']).next().unwrap_or(&lower);
+    let base = file_part.split('!').next().unwrap_or(file_part);
+    let stem = base.strip_suffix(".exe").unwrap_or(base).trim();
+
+    if lower.contains("spotify") {
+        return "spotify".to_string();
+    }
+    if lower.contains("youtube music")
+        || lower.contains("youtube_music")
+        || lower.contains("pear-desktop")
+    {
+        return "youtube_music_desktop".to_string();
+    }
+    if lower.contains("applemusic")
+        || lower.contains("apple music")
+        || lower.contains("appleinc.applemusic")
+    {
+        return "applemusic".to_string();
+    }
+    if lower.contains("yandexmusic") || lower.contains("yandex music") {
+        return "yandexmusic".to_string();
+    }
+    if lower.contains("musicbee") {
+        return "musicbee".to_string();
+    }
+    if lower.contains("chrome") {
+        return "chrome".to_string();
+    }
+    if lower.contains("msedge") || lower.contains("microsoftedge") {
+        return "msedge".to_string();
+    }
+    if lower.contains("firefox") || lower.contains("308046b0af4a39cb") {
+        return "firefox".to_string();
+    }
+    if stem == "zen" || lower.contains("zen browser") || lower.contains("zen-browser") {
+        return "zen".to_string();
+    }
+    if lower.contains("brave") {
+        return "brave".to_string();
+    }
+    if lower.contains("opera") {
+        return "opera".to_string();
+    }
+    if lower.contains("vivaldi") {
+        return "vivaldi".to_string();
+    }
+    if stem == "arc" || lower.contains("thebrowsercompany.arc") {
+        return "arc".to_string();
+    }
+    if stem == "vlc" || lower.contains("videolan.vlc") {
+        return "vlc".to_string();
+    }
+    if lower.contains("potplayer") {
+        return "potplayer".to_string();
+    }
+    if lower.contains("mpc-hc") {
+        return "mpc-hc".to_string();
+    }
+    if lower.contains("mpc-be") {
+        return "mpc-be".to_string();
+    }
+    if stem == "mpv" || stem == "mpv.net" || lower.contains("mpv.exe") {
+        return "mpv".to_string();
+    }
+    if lower.contains("foobar2000") {
+        return "foobar2000".to_string();
+    }
+    if lower.contains("aimp") {
+        return "aimp".to_string();
+    }
+    if lower.contains("winamp") {
+        return "winamp".to_string();
+    }
+    if lower.contains("wmplayer")
+        || lower.contains("microsoft.zunemusic")
+        || lower.contains("windows media player")
+    {
+        return "wmplayer".to_string();
+    }
+    if lower.contains("tidal") {
+        return "tidal".to_string();
+    }
+    if lower.contains("deezer") {
+        return "deezer".to_string();
+    }
+    if lower.contains("audacious") {
+        return "audacious".to_string();
+    }
+    if lower.contains("strawberry") {
+        return "strawberry".to_string();
+    }
+    if lower.contains("dopamine") {
+        return "dopamine".to_string();
+    }
+
+    stem.to_string()
+}
+
 fn matches_filter(app_id: &str, filter: SourceFilter) -> bool {
     match filter {
         SourceFilter::AllMedia => true,
@@ -68,10 +182,22 @@ fn is_eligible(session: &RawSession, filter: SourceFilter) -> bool {
     if !matches_filter(&session.app_id, filter) {
         return false;
     }
+    if session.status == PlaybackStatus::Stopped
+        && !(session.is_changing && !session.title.trim().is_empty())
+    {
+        return false;
+    }
     if session.title.trim().is_empty() && session.status != PlaybackStatus::Playing {
         return false;
     }
     true
+}
+
+fn source_rank(source: SessionSource) -> u8 {
+    match source {
+        SessionSource::Smtc => 1,
+        SessionSource::WindowFallback => 0,
+    }
 }
 
 pub fn select_best_session<'a>(
@@ -87,7 +213,26 @@ pub fn select_best_session<'a>(
     if let Some(s) = eligible
         .iter()
         .copied()
-        .find(|s| s.status == PlaybackStatus::Playing && s.is_current)
+        .filter(|s| s.status == PlaybackStatus::Playing && s.has_active_audio && s.is_current)
+        .max_by_key(|s| (source_rank(s.source), s.updated_order))
+    {
+        return Some(s);
+    }
+
+    if let Some(s) = eligible
+        .iter()
+        .copied()
+        .filter(|s| s.status == PlaybackStatus::Playing && s.has_active_audio)
+        .max_by_key(|s| (s.updated_order, source_rank(s.source)))
+    {
+        return Some(s);
+    }
+
+    if let Some(s) = eligible
+        .iter()
+        .copied()
+        .filter(|s| s.status == PlaybackStatus::Playing && s.is_current)
+        .max_by_key(|s| (source_rank(s.source), s.updated_order))
     {
         return Some(s);
     }
@@ -96,17 +241,32 @@ pub fn select_best_session<'a>(
         .iter()
         .copied()
         .filter(|s| s.status == PlaybackStatus::Playing)
-        .max_by_key(|s| s.updated_order)
+        .max_by_key(|s| (s.updated_order, source_rank(s.source)))
     {
         return Some(s);
     }
 
-    if let Some(last_app) = last_active_app
-        && let Some(s) = eligible
+    if let Some(last_app) = last_active_app {
+        let last_fam = app_family(last_app);
+        if let Some(s) = eligible
             .iter()
             .copied()
-            .filter(|s| s.status == PlaybackStatus::Paused && s.app_id.eq_ignore_ascii_case(last_app))
-            .max_by_key(|s| s.updated_order)
+            .filter(|s| {
+                s.status == PlaybackStatus::Paused
+                    && (s.app_id.eq_ignore_ascii_case(last_app)
+                        || (!last_fam.is_empty() && app_family(&s.app_id) == last_fam))
+            })
+            .max_by_key(|s| (source_rank(s.source), s.updated_order))
+        {
+            return Some(s);
+        }
+    }
+
+    if let Some(s) = eligible
+        .iter()
+        .copied()
+        .filter(|s| s.status == PlaybackStatus::Paused && s.is_current)
+        .max_by_key(|s| (source_rank(s.source), s.updated_order))
     {
         return Some(s);
     }
@@ -114,12 +274,17 @@ pub fn select_best_session<'a>(
     if let Some(s) = eligible
         .iter()
         .copied()
-        .find(|s| s.status == PlaybackStatus::Paused && s.is_current)
+        .filter(|s| s.status == PlaybackStatus::Paused && !s.title.trim().is_empty())
+        .max_by_key(|s| (source_rank(s.source), s.updated_order))
     {
         return Some(s);
     }
 
-    None
+    eligible
+        .iter()
+        .copied()
+        .filter(|s| s.is_changing && !s.title.trim().is_empty())
+        .max_by_key(|s| (source_rank(s.source), s.updated_order))
 }
 
 pub fn normalize_title(raw: &str) -> String {
@@ -185,6 +350,9 @@ mod tests {
             album: "Küskünüm".into(),
             timeline: MediaTimeline::default(),
             updated_order: order,
+            source: SessionSource::Smtc,
+            has_active_audio: false,
+            is_changing: false,
         }
     }
 
@@ -207,6 +375,70 @@ mod tests {
         assert!(select_best_session(&sessions, SourceFilter::AllMedia, None).is_none());
         assert_eq!(normalize_title("   "), "Bilinmeyen Parça");
         assert_eq!(normalize_title("  Hasret Rüzgârları 🎵 "), "Hasret Rüzgârları 🎵");
+    }
+
+    #[test]
+    fn active_audio_playing_session_beats_muted_current_and_prefers_recency_and_smtc() {
+        let mut muted_current = session("chrome.exe", true, PlaybackStatus::Playing, "Muted Tab", 10);
+        muted_current.has_active_audio = false;
+
+        let mut audible = session("Spotify.exe", false, PlaybackStatus::Playing, "Audible Track", 5);
+        audible.has_active_audio = true;
+
+        let muted_and_audible = [muted_current, audible];
+        let best = select_best_session(&muted_and_audible, SourceFilter::AllMedia, None).unwrap();
+        assert_eq!(best.app_id, "Spotify.exe");
+
+        // Higher updated_order wins among audible playing sessions regardless of slice index
+        let mut older = session("chrome.exe", false, PlaybackStatus::Playing, "Old Video", 10);
+        older.has_active_audio = true;
+        let mut newer = session("Spotify.exe", false, PlaybackStatus::Playing, "New Song", 11);
+        newer.has_active_audio = true;
+        let pair_recent = [newer, older];
+        let best_recent = select_best_session(&pair_recent, SourceFilter::AllMedia, None).unwrap();
+        assert_eq!(best_recent.title, "New Song");
+
+        // Same recency & active audio -> SMTC beats WindowFallback
+        let mut fb = session("Spotify.exe", true, PlaybackStatus::Playing, "Fallback Track", 20);
+        fb.has_active_audio = true;
+        fb.source = SessionSource::WindowFallback;
+        let mut smtc = session("Spotify.exe", true, PlaybackStatus::Playing, "SMTC Track", 20);
+        smtc.has_active_audio = true;
+        smtc.source = SessionSource::Smtc;
+        let pair_source = [fb, smtc];
+        let best_source = select_best_session(&pair_source, SourceFilter::AllMedia, None).unwrap();
+        assert_eq!(best_source.source, SessionSource::Smtc);
+    }
+
+    #[test]
+    fn paused_cold_start_picks_non_current_paused_session_and_rejects_stopped() {
+        let paused_non_current = session("Spotify.exe", false, PlaybackStatus::Paused, "Paused Track", 4);
+        let stopped = session("chrome.exe", true, PlaybackStatus::Stopped, "Stopped Tab", 9);
+
+        let paused_and_stopped = [stopped, paused_non_current];
+        let best = select_best_session(&paused_and_stopped, SourceFilter::AllMedia, None).unwrap();
+        assert_eq!(best.app_id, "Spotify.exe");
+        assert_eq!(best.title, "Paused Track");
+
+        // Changing session with non-empty title remains eligible
+        let mut changing = session("Spotify.exe", true, PlaybackStatus::Stopped, "Next Song", 8);
+        changing.is_changing = true;
+        let only_changing = [changing];
+        let best_changing = select_best_session(&only_changing, SourceFilter::AllMedia, None).unwrap();
+        assert_eq!(best_changing.title, "Next Song");
+    }
+
+    #[test]
+    fn app_family_normalizes_exe_paths_and_uwp_aumids() {
+        assert_eq!(app_family(r"C:\Users\denizrl_\AppData\Roaming\Spotify\Spotify.exe"), "spotify");
+        assert_eq!(app_family("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"), "spotify");
+        assert_eq!(app_family("308046B0AF4A39CB"), "firefox");
+        assert_eq!(app_family("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic"), "wmplayer");
+        assert_eq!(app_family("YouTube Music Desktop App.exe"), "youtube_music_desktop");
+        assert_eq!(app_family("potplayermini64.exe"), "potplayer");
+        assert_eq!(app_family("mpc-hc64.exe"), "mpc-hc");
+        assert_eq!(app_family("chrome.exe"), "chrome");
+        assert_eq!(app_family("zen.exe"), "zen");
     }
 
     #[test]

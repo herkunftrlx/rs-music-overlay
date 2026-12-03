@@ -1,5 +1,6 @@
 pub mod artwork;
 pub mod config;
+pub mod fallback;
 pub mod layout;
 pub mod media;
 pub mod render;
