@@ -6,76 +6,97 @@
 
 <img width="518" height="369" alt="Ekran görüntüsü 2026-12-03 215029" src="https://github.com/user-attachments/assets/3d70802c-3924-43ac-9d82-97a3e3479105" />
 
-#  rs-music-overlay — Untouchable Top-Right Now-Playing HUD
+# 🦀 rs-music-overlay — Dokunulmaz Sağ Üst "Şu An Çalan" Katmanı
 
-[![Rust](https://img.shields.io/badge/Language-100%25_Pure_Rust-orange?logo=rust)](https://www.rust-lang.org/)
+[![Rust](https://img.shields.io/badge/Dil-%25100_Saf_Rust-orange?logo=rust)](https://www.rust-lang.org/)
 [![Platform](https://img.shields.io/badge/Platform-Windows_11_x64-0078D6?logo=windows)](https://github.com/herkunftrlx/rs-music-overlay)
-[![Binary Size](https://img.shields.io/badge/Portable_EXE-~389_KB-brightgreen)](https://github.com/herkunftrlx/rs-music-overlay/releases)
-[![Anti-Cheat Safe](https://img.shields.io/badge/Game_Injection-None_(100%25_Safe)-blueviolet)](#architecture)
-[![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Binary Size](https://img.shields.io/badge/Taşınabilir_EXE-~686_KB-brightgreen)](https://github.com/herkunftrlx/rs-music-overlay/releases)
+[![Anti-Cheat Safe](https://img.shields.io/badge/Oyun_Enjeksiyonu-Yok_(%25100_Güvenli)-blueviolet)](#%EF%B8%8F-mimari)
+[![License](https://img.shields.io/badge/Lisans-MIT-blue.svg)](LICENSE)
 
-An ultra-lightweight (~389 KB), **100% click-through**, **non-focus-stealing** top-right **"Now Playing"** HUD for Windows 11 written in pure Rust.
+Windows 11 için saf Rust ile yazılmış, (~686 KB) ultra hafif, **%100 tıklama geçiren (*click-through*)** ve **asla odak çalmayan** sağ üst **"Şu An Çalan"** bilgi katmanı (HUD).
 
-Built for **Borderless Windowed gaming** and **screen recording / Instant Replay clips** (NVIDIA App Desktop Capture, OBS Display Capture) so your active track stays cleanly visible in the corner without ever absorbing a stray mouse click, stealing focus mid-match, or injecting into game processes.
-
----
-
-##  Key Highlights
-
-- ** Truly Untouchable (*Click-Through* & Focus-Safe):** Uses native Win32 `WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` + `WM_MOUSEACTIVATE -> MA_NOACTIVATE`. Mouse clicks and aim movements pass straight through to your game or active app, and the overlay stays invisible to `Alt+Tab` and the taskbar.
-- ** Capture & Anti-Cheat Friendly:** Zero DLL injection and zero DirectX/Vulkan hooking — renders cleanly via DWM `UpdateLayeredWindow` (`ULW_ALPHA`, premultiplied BGRA) over Borderless Windowed games and appears directly in NVIDIA App Instant Replay / Desktop Capture recordings.
-- ** Zero GPU Queue Contention & 144Hz Safe:** Uses CPU-software Direct2D (`D2D1_RENDER_TARGET_TYPE_SOFTWARE`) + DirectWrite + WIC on a reusable top-down `DIBSection`. Strictly clamped inside the **Primary Monitor** so multi-monitor mixed-refresh setups never downclock DWM to 60Hz, with adaptive pacing (`0 Hz` idle / `10 Hz` playing / `30 Hz` animations & marquee).
-- ** Native Windows SMTC (Zero API Keys / Zero Login):** Dedicated COM MTA background worker listens to `GlobalSystemMediaTransportControls` for Spotify Desktop, browsers (YouTube / YouTube Music), Apple Music, VLC, and more — with live timeline extrapolation, Turkish Unicode & color emoji support, and a one-click **"Sadece Spotify"** tray filter.
-- ** Broadcast-Ready Glass Pill Design:**
-  - Obsidian translucent card with soft outer elevation shadow, `56 × 56` rounded album cover (automatically cropping Spotify SMTC's black letterbox borders while preserving dark covers, and aspect-filling non-square 16:9 thumbnails), animated 3-bar equalizer, smooth marquee scroll for long titles, and slim progress bar + tabular timestamps.
-  - **3 Themes:** `Kapak Rengi (Adaptive)` *(extracts readable accent color from album art)*, `Koyu Cam` *(Dark Glass)*, and `Sunset` (`#FFB25B` → `#C079F2`).
-  - **3 Scale Presets:** `Küçük (0.85x)`, `Orta (1.0x)`, `Büyük (1.2x)`.
-  - **Auto-Hide on Pause:** Dims subtly for 5 seconds when paused, then smoothly fades out and sleeps at `0 Hz` until playback resumes.
-- ** Single Portable Executable:** ~389 KB standalone `.exe`, zero runtime installers, atomic `MusicOverlayConfig.json` stored beside the executable, single-instance mutex, no automatic startup registry bloat.
+**Çerçevesiz Tam Ekran (Borderless Windowed) oyunlar** ve **ekran kaydı / Anında Yeniden Oynatma klipleri** (NVIDIA App Masaüstü Yakalama, OBS Ekran Yakalama) için özel olarak tasarlandı. Maç ortasında yanlışlıkla bir tıklamayı yutmadan, pencere odağını çalmadan veya oyun süreçlerine DLL enjekte etmeden aktif şarkıyı köşede şık ve temiz biçimde gösterir.
 
 ---
 
-##  Controls & Shortcuts
+## ✨ Öne Çıkan Özellikler
 
-| Control | Action |
+- **👻 Gerçekten Dokunulmaz (*Tıklama Geçiren* ve Odak Korumalı):** Yerel Win32 `WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` stilleri ve `WM_MOUSEACTIVATE -> MA_NOACTIVATE` işleyicisini kullanır. Fare tıklamaları ve nişan hareketleri doğrudan oyunun veya aktif pencerenin içine geçer; `Alt+Tab` listesinde ve görev çubuğunda görünmez.
+- **🎥 Kayıt ve Anti-Cheat Dostu:** Sıfır DLL enjeksiyonu ve sıfır DirectX/Vulkan kancalaması (hook) — DWM `UpdateLayeredWindow` (`ULW_ALPHA`, premultiplied BGRA) ile Borderless oyunların üzerinde temizce çizilir ve NVIDIA App Anında Yeniden Oynatma / Masaüstü Yakalama kliplerinde doğrudan görünür.
+- **⚡ Sıfır GPU Kuyruğu Yükü ve 144 Hz Koruması:** Yeniden kullanılabilir yukarıdan aşağıya `DIBSection` üzerinde CPU tabanlı yazılım Direct2D (`D2D1_RENDER_TARGET_TYPE_SOFTWARE`) + DirectWrite + WIC kullanır. Çoklu monitörlü (karışık yenileme hızlı) kurulumlarda DWM'nin 60 Hz'e düşmemesi için konumlandırma **yalnızca Birincil Monitör** sınırları içine sıkıca kilitlenir; uyarlanabilir çizim hızı (`0 Hz` boşta / `10 Hz` çalarken / `30 Hz` geçiş ve kayan yazıda) uygular.
+- **🎵 Yerel Windows SMTC + WASAPI Ses ve Pencere Yedeği (Sıfır API Anahtarı / Sıfır Oturum):** Özel COM MTA arka plan işçisi Spotify Masaüstü, tarayıcılar (YouTube / YouTube Music), Apple Music, VLC ve yerel oynatıcılar için `GlobalSystemMediaTransportControls` dinler. Spotify'da Windows medya denetimleri (`ui.system_media_controls_enabled`) kapalı olsa bile **WASAPI aktif ses oturumları + pencere başlığı yedeği** devreye girer; canlı zaman çizelgesi kestirimi, tam Türkçe Unicode ve renkli emoji desteği, `--diagnose` tanılama çıktısı ve tek tık **"Sadece Spotify"** tepsi filtresi sunar.
+- **🎨 Yayın Kalitesinde Cam Hap Tasarımı:**
+  - Yumuşak dış gölgeli yarı saydam koyu cam kart, `56 × 56` yuvarlatılmış albüm kapağı (Spotify SMTC kapaklarındaki siyah çerçeveleri koyu kapaklara zarar vermeden otomatik kırpar; kare olmayan 16:9 küçük resimleri ortalayarak doldurur), animasyonlu 3 çubuklu ekolayzer, uzun başlıklar için yumuşak kayan yazı (*marquee*) ve ince ilerleme çubuğu + zaman damgaları.
+  - **3 Tema:** `Kapak Rengi (Uyarlanabilir)` *(albüm kapağından okunabilir vurgu rengi çıkarır)*, `Koyu Cam` ve `Gün Batımı` (`#FFB25B` → `#C079F2`).
+  - **3 Boyut Ön Ayarı:** `Küçük (0.85x)`, `Orta (1.0x)`, `Büyük (1.2x)`.
+  - **Duraklatınca Otomatik Gizle:** Müzik duraklatıldığında 5 saniye boyunca hafifçe soluklaşır, ardından pürüzsüzce kaybolur ve oynatma devam edene kadar `0 Hz` uyku moduna geçer.
+- **📦 Tek Taşınabilir Uygulama:** ~686 KB tek başına çalışan `.exe`, kurulum gerektirmez, ayarları yanındaki `MusicOverlayConfig.json` dosyasına atomik olarak yazar, tek örnek kilidi (*single-instance mutex*) kullanır ve başlangıç kayıt defterini şişirmez.
+
+---
+
+## 🎮 Kontroller ve Kısayollar
+
+| Kontrol | İşlem |
 |---|---|
-| **`Ctrl + Alt + M`** | Toggle overlay visibility (Hide / Show) |
-| **`Ctrl + Alt + L`** | Toggle **Move Mode** (temporarily unlocks dragging inside the Primary Monitor; press `Esc`, right-click the card, or press `Ctrl + Alt + L` again to lock back into click-through mode) |
-| **Tray Left Double-Click** | Toggle overlay visibility |
-| **Tray Right-Click** | Open Turkish quick menu: Visibility, Move Mode, Reset to Top-Right, Auto-Hide on Pause, Source (`Tüm Medyalar` / `Sadece Spotify`), Theme (`Adaptive` / `Koyu Cam` / `Sunset`), Size (`Küçük` / `Orta` / `Büyük`), Exit |
+| **`Ctrl + Alt + M`** | Katman görünürlüğünü aç / kapat (Göster / Gizle) |
+| **`Ctrl + Alt + L`** | **Taşıma Modu**nu aç / kilitle (kartı Birincil Monitör içinde sürüklemeyi açar; tekrar kilitlemek için `Esc`, kart üzerinde sağ tık veya yeniden `Ctrl + Alt + L` tuşlarına basabilirsiniz) |
+| **Sistem Tepsisi Sol Çift Tık** | Katman görünürlüğünü aç / kapat |
+| **Sistem Tepsisi Sağ Tık** | Hızlı menüyü aç: Göster/Gizle, Konumu Taşı/Kilitle, Sağ Üste Sıfırla, Duraklatınca Gizle, Kaynak (`Tüm Medyalar` / `Sadece Spotify`), Tema (`Kapak Rengi (Uyarlanabilir)` / `Koyu Cam` / `Gün Batımı`), Boyut (`Küçük` / `Orta` / `Büyük`), Çıkış |
 
 ---
 
-##  Architecture
+## 🏗️ Mimari
 
 ```
-SMTC Worker Thread (COM MTA)               Main UI Thread (Win32 STA)
-────────────────────────────               ──────────────────────────
-GlobalSystemMediaTransportControls  mpsc   Click-Through Topmost HWND
- + WinRT Event Subscriptions       ──────► OverlayStateMachine (fade/slide/marquee)
- + WIC Thumbnail Decode & Crop     WM_APP  Software Direct2D + DirectWrite + WIC
- + Dominant Accent Extraction              -> IWICBitmap (32bppPBGRA)
- + Hash Deduplication Cache                -> Top-Down DIBSection
-                                           -> UpdateLayeredWindow (ULW_ALPHA)
+Arka Plan İşçisi (COM MTA)                 Ana Arayüz İş Parçacığı (Win32 STA)
+──────────────────────────                 ──────────────────────────────────
+GlobalSystemMediaTransportControls  mpsc   Tıklama Geçiren Topmost HWND
+ + WinRT Olay Abonelikleri         ──────► OverlayStateMachine (solma/kayma/marquee)
+ + WASAPI + Pencere Başlığı Yedeği WM_APP  Yazılım Direct2D + DirectWrite + WIC
+ + WIC Kapak Çözme & Kırpma                -> IWICBitmap (32bppPBGRA)
+ + Baskın Vurgu Rengi Çıkarımı             -> Yukarıdan Aşağı DIBSection
+ + Hash Önbelleği                          -> UpdateLayeredWindow (ULW_ALPHA)
 ```
 
 ---
 
-##  Quick Start
+## 🚀 Hızlı Başlangıç
 
-### Option 1: Portable Binary
-Download the latest `rs-music-overlay.exe` (or `rs-music-overlay-windows-x64.zip`) from [**Releases**](https://github.com/herkunftrlx/rs-music-overlay/releases) and double-click to run.
+### Seçenek 1: Taşınabilir İkili (Portable)
+[**Releases**](https://github.com/herkunftrlx/rs-music-overlay/releases) sayfasından güncel `rs-music-overlay.exe` (veya `rs-music-overlay-windows-x64.zip`) dosyasını indirin ve çift tıklayarak çalıştırın.
 
-### Option 2: Build from Source
-Requires Rust (`edition = "2024"`, Windows 10/11 x64):
+### Seçenek 2: Kaynak Koddan Derleme
+Rust (`edition = "2024"`, Windows 10/11 x64) gerektirir:
 
 ```powershell
 cargo test
 cargo build --release
 ```
 
-The standalone portable binary is written to `target\release\rs-music-overlay.exe`.
+Tek başına çalışabilen taşınabilir ikili dosya `target\release\rs-music-overlay.exe` konumuna üretilir.
+
+### Sorun Giderme ve Tanılama
+Hangi medya oturumlarının, aktif WASAPI ses akışlarının ve pencere yedeklerinin algılandığını görmek için:
+
+```powershell
+.\rs-music-overlay.exe --diagnose
+```
 
 ---
 
-*Crafted with 🦀 by **Deniz (`@herkunftrlx`)***
+## 🔐 Doğrulama (SHA-256 ve Derleme Kanıtı)
+
+Her resmi Windows sürüm ikilisi, doğrudan bu deponun kaynak kodundan GitHub Actions (`windows-latest`) üzerinde derlenir; `SHA256SUMS.txt` dosyası ve kriptografik **GitHub Build Provenance Attestation** ile yayımlanır. İndirdiğiniz dosyanın orijinalliğini ve bütünlüğünü kolayca doğrulayabilirsiniz:
+
+```powershell
+# SHA256SUMS.txt veya GitHub Release tablosundaki değerle karşılaştırın
+Get-FileHash .\rs-music-overlay.exe -Algorithm SHA256
+
+# İsteğe bağlı: İkili dosyanın bu GitHub deposundan derlendiğini kriptografik olarak doğrulayın
+gh attestation verify .\rs-music-overlay.exe --repo herkunftrlx/rs-music-overlay
+```
+
+---
+
+*Deniz (**`@herkunftrlx`**) tarafından 🦀 Rust ile geliştirildi*

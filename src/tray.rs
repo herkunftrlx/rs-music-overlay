@@ -109,7 +109,7 @@ pub fn create_procedural_icon() -> windows::core::Result<HICON> {
                     continue;
                 }
 
-                // Obsidian base with sunset-to-violet border accent
+                // Koyu obsidyen zemin ve gün batımı-mor kenarlık vurgusu
                 let t = ((px + py) / 64.0).clamp(0.0, 1.0);
                 let border_r = 255.0 * (1.0 - t) + 192.0 * t;
                 let border_g = 178.0 * (1.0 - t) + 121.0 * t;
@@ -126,7 +126,7 @@ pub fn create_procedural_icon() -> windows::core::Result<HICON> {
                     b = b * (1.0 - ring) + border_b * ring;
                 }
 
-                // Crisp beamed eighth-note inside
+                // İçeride keskin çift sekizlik nota simgesi
                 let d_left_head = (((px - 11.5) / 3.1).powi(2) + ((py - 21.5) / 2.4).powi(2)).sqrt() - 1.0;
                 let d_right_head = (((px - 20.5) / 3.1).powi(2) + ((py - 19.8) / 2.4).powi(2)).sqrt() - 1.0;
                 let d_stem_l = dist_segment(px, py, 14.0, 21.0, 14.0, 10.5) - 1.15;
@@ -322,7 +322,7 @@ pub fn show_context_menu(
             theme_menu,
             check(cfg.theme == ThemeMode::Adaptive),
             CMD_THEME_ADAPTIVE,
-            w!("Kapak Rengi (Adaptive)"),
+            w!("Kapak Rengi (Uyarlanabilir)"),
         );
         let _ = AppendMenuW(
             theme_menu,
@@ -334,7 +334,7 @@ pub fn show_context_menu(
             theme_menu,
             check(cfg.theme == ThemeMode::Sunset),
             CMD_THEME_SUNSET,
-            w!("Sunset"),
+            w!("Gün Batımı"),
         );
         let _ = AppendMenuW(menu, MF_POPUP, theme_menu.0 as usize, w!("Tema"));
 
@@ -385,7 +385,7 @@ mod tests {
 
     #[test]
     fn procedural_tray_icon_creates_and_destroys_cleanly() {
-        let icon = create_procedural_icon().expect("procedural HICON creation must succeed");
+        let icon = create_procedural_icon().expect("prosedürel HICON oluşturma başarılı olmalı");
         assert!(!icon.is_invalid());
         unsafe {
             let _ = windows::Win32::UI::WindowsAndMessaging::DestroyIcon(icon);
@@ -410,10 +410,10 @@ mod tests {
             hicon,
             removed: Cell::new(false),
         };
-        // First remove runs NIM_DELETE; second remove is a no-op returning false
+        // İlk remove çağrısı NIM_DELETE çalıştırır; ikincisi işlem yapmayıp false döndürür
         assert!(tray.remove());
         assert!(!tray.remove());
-        // Verify standalone free function signature compiles without holding &TrayIcon
+        // Serbest menü fonksiyonu imzasının &TrayIcon tutmadan derlendiğini doğrula
         let _fn_ptr: fn(HWND, &OverlayConfig, bool, bool) = show_context_menu;
     }
 }

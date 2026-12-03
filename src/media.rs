@@ -389,7 +389,7 @@ mod tests {
         let best = select_best_session(&muted_and_audible, SourceFilter::AllMedia, None).unwrap();
         assert_eq!(best.app_id, "Spotify.exe");
 
-        // Higher updated_order wins among audible playing sessions regardless of slice index
+        // Ses çıkışı olan çalan oturumlar arasında dizi indeksinden bağımsız olarak yüksek updated_order kazanır
         let mut older = session("chrome.exe", false, PlaybackStatus::Playing, "Old Video", 10);
         older.has_active_audio = true;
         let mut newer = session("Spotify.exe", false, PlaybackStatus::Playing, "New Song", 11);
@@ -398,7 +398,7 @@ mod tests {
         let best_recent = select_best_session(&pair_recent, SourceFilter::AllMedia, None).unwrap();
         assert_eq!(best_recent.title, "New Song");
 
-        // Same recency & active audio -> SMTC beats WindowFallback
+        // Aynı güncellik ve aktif ses durumunda -> SMTC, WindowFallback'i geçer
         let mut fb = session("Spotify.exe", true, PlaybackStatus::Playing, "Fallback Track", 20);
         fb.has_active_audio = true;
         fb.source = SessionSource::WindowFallback;
@@ -420,7 +420,7 @@ mod tests {
         assert_eq!(best.app_id, "Spotify.exe");
         assert_eq!(best.title, "Paused Track");
 
-        // Changing session with non-empty title remains eligible
+        // Başlığı boş olmayan Changing oturumu seçilebilir kalır
         let mut changing = session("Spotify.exe", true, PlaybackStatus::Stopped, "Next Song", 8);
         changing.is_changing = true;
         let only_changing = [changing];
@@ -430,7 +430,7 @@ mod tests {
 
     #[test]
     fn app_family_normalizes_exe_paths_and_uwp_aumids() {
-        assert_eq!(app_family(r"C:\Users\denizrl_\AppData\Roaming\Spotify\Spotify.exe"), "spotify");
+        assert_eq!(app_family(r"C:\Users\user\AppData\Roaming\Spotify\Spotify.exe"), "spotify");
         assert_eq!(app_family("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"), "spotify");
         assert_eq!(app_family("308046B0AF4A39CB"), "firefox");
         assert_eq!(app_family("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic"), "wmplayer");
@@ -482,7 +482,7 @@ mod tests {
         };
         let mut same_hash = base.clone();
         same_hash.cover = Some(img_b);
-        // Custom PartialEq compares cover_hash & cover.is_some(), avoiding pixel-by-pixel scans
+        // Özel PartialEq piksel taraması yapmadan yalnızca cover_hash ve cover.is_some() alanlarını karşılaştırır
         assert_eq!(base, same_hash);
 
         let mut diff_hash = base.clone();

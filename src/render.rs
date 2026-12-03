@@ -458,7 +458,7 @@ impl LayeredRenderer {
             ThemeMode::Sunset => SUNSET_START,
         };
 
-        // Measure title width upfront for marquee feedback
+        // Kayan yazı geri bildirimi için başlık genişliğini önceden ölç
         let title_u16 = to_utf16(&frame.track_title);
         let title_layout = unsafe {
             self.dw_factory.CreateTextLayout(
@@ -499,7 +499,7 @@ impl LayeredRenderer {
                     radiusY: m.corner_radius,
                 };
 
-                // 1. Soft multi-layer outer drop shadow inside shadow_pad
+                // 1. shadow_pad içinde çok katmanlı yumuşak dış gölge
                 for (expand, y_off, alpha) in [
                     (6.5 * s, 3.0 * s, 0.06),
                     (4.5 * s, 2.2 * s, 0.10),
@@ -520,11 +520,11 @@ impl LayeredRenderer {
                     rt.FillRoundedRectangle(&sh_rr, &sh_brush);
                 }
 
-                // 2. Obsidian translucent glass fill
+                // 2. Koyu obsidyen yarı saydam cam dolgu
                 let bg_brush = rt.CreateSolidColorBrush(&rgba_f(14, 16, 22, 0.84 * opacity), None)?;
                 rt.FillRoundedRectangle(&card_rr, &bg_brush);
 
-                // Clip inner decorative layers to card rounded rect
+                // İç dekoratif katmanları yuvarlatılmış kart sınırına kırp
                 let card_geo = self.d2d_factory.CreateRoundedRectangleGeometry(&card_rr)?;
                 let card_layer = rt.CreateLayer(None)?;
                 let card_layer_params = D2D1_LAYER_PARAMETERS {
@@ -539,7 +539,7 @@ impl LayeredRenderer {
                 rt.PushLayer(&card_layer_params, &card_layer);
                 drop(std::mem::ManuallyDrop::into_inner(card_layer_params.geometricMask));
 
-                // Subtle top glass sheen
+                // Üst kenarda hafif cam parlaklığı
                 let sheen_stops = [
                     D2D1_GRADIENT_STOP { position: 0.0, color: rgba_f(255, 255, 255, 0.09 * opacity) },
                     D2D1_GRADIENT_STOP { position: 0.45, color: rgba_f(255, 255, 255, 0.0) },
@@ -552,7 +552,7 @@ impl LayeredRenderer {
                 )?;
                 rt.FillRectangle(&card_rect, &sheen_brush);
 
-                // Ambient radial glow behind cover art
+                // Albüm kapağı arkasında yumuşak dairesel ışıltı
                 let glow_center = pt(
                     card_rect.left + m.cover_inset + m.cover_size * 0.5,
                     card_rect.top + m.card_h * 0.5,
@@ -573,7 +573,7 @@ impl LayeredRenderer {
 
                 rt.PopLayer();
 
-                // 3. Crisp 1px accent-tinted inner rim
+                // 3. Vurgu rengiyle 1 px keskin iç çerçeve
                 let rim_rect = D2D1_ROUNDED_RECT {
                     rect: D2D_RECT_F {
                         left: card_rect.left + 0.5,
@@ -624,7 +624,7 @@ impl LayeredRenderer {
                 };
                 rt.DrawRoundedRectangle(&rim_rect, &rim_brush, 1.0, None);
 
-                // 4. Album cover art (56x56 rounded square) or procedural music-note emblem
+                // 4. Albüm kapağı (56x56 yuvarlatılmış kare) veya prosedürel müzik notası amblemi
                 let cover_rect = D2D_RECT_F {
                     left: card_rect.left + m.cover_inset,
                     top: card_rect.top + m.cover_inset,
@@ -682,7 +682,7 @@ impl LayeredRenderer {
                 let cover_rim = rt.CreateSolidColorBrush(&rgba_f(255, 255, 255, 0.16 * opacity), None)?;
                 rt.DrawRoundedRectangle(&cover_rr, &cover_rim, 1.0, None);
 
-                // 5. Right content stack (Title, Artist + Status, Progress/Timestamps)
+                // 5. Sağ içerik yığını (Başlık, Sanatçı + Durum, İlerleme/Zaman Damgaları)
                 let tx = card_rect.left + m.text_x;
                 let has_progress = frame.progress.is_some();
                 let (title_y, artist_y) = if has_progress {
@@ -691,7 +691,7 @@ impl LayeredRenderer {
                     (card_rect.top + 18.0 * s, card_rect.top + 40.0 * s)
                 };
 
-                // Title with optional marquee & soft horizontal edge fade
+                // İsteğe bağlı kayan yazılı ve yatay kenar yumuşatmalı başlık
                 let title_clip = D2D_RECT_F {
                     left: tx,
                     top: title_y - 2.0 * s,
@@ -752,7 +752,7 @@ impl LayeredRenderer {
                     rt.PopAxisAlignedClip();
                 }
 
-                // Artist + right-aligned playing equalizer / pause indicator
+                // Sanatçı + sağa hizalı çalıyor ekolayzeri / duraklatma göstergesi
                 let status_reserve = 22.0 * s;
                 let artist_w = (m.text_w - status_reserve).max(24.0);
                 let artist_u16 = to_utf16(&frame.artist);
@@ -770,7 +770,7 @@ impl LayeredRenderer {
                     D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
                 );
 
-                // Mini status badge (3-bar equalizer or pause icon)
+                // Mini durum rozeti (3 çubuklu ekolayzer veya duraklatma simgesi)
                 let badge_right = tx + m.text_w;
                 let badge_bottom = artist_y + 13.5 * s;
                 if frame.status == PlaybackStatus::Playing && !frame.is_placeholder {
@@ -830,7 +830,7 @@ impl LayeredRenderer {
                     }
                 }
 
-                // 6. Progress bar & compact tabular timestamps
+                // 6. İlerleme çubuğu ve kompakt hizalı zaman damgaları
                 if let Some((pos_ms, dur_ms)) = frame.progress {
                     let bar_y = card_rect.top + 53.0 * s;
                     let bar_h = 3.0 * s;
@@ -911,7 +911,7 @@ impl LayeredRenderer {
                     );
                 }
 
-                // 7. Move Mode dashed cyan drag frame
+                // 7. Taşıma Modu kesikli camgöbeği sürükleme çerçevesi
                 if frame.move_mode {
                     let outline_rr = D2D1_ROUNDED_RECT {
                         rect: D2D_RECT_F {
@@ -930,7 +930,7 @@ impl LayeredRenderer {
 
             rt.EndDraw(None, None)?;
 
-            // Copy premultiplied BGRA pixels from WIC bitmap into top-down DIBSection
+            // Premultiplied BGRA piksellerini WIC bitmap'ten yukarıdan aşağıya DIBSection'a kopyala
             let stride = (m.window_w as u32) * 4;
             let dst = self.surface.dib.pixels_mut();
             self.surface.wic_bitmap.CopyPixels(std::ptr::null(), stride, dst)?;
@@ -977,7 +977,7 @@ impl LayeredRenderer {
                 None,
             );
 
-            // Minimalist beamed eighth-note glyph
+            // Minimalist çift sekizlik nota simgesi
             let note_brush = rt.CreateSolidColorBrush(&color_f(accent, 0.95 * opacity), None)?;
             let left_head = D2D1_ELLIPSE {
                 point: pt(cx - 5.5 * s, cy + 6.5 * s),
@@ -1157,7 +1157,7 @@ mod tests {
 
     #[test]
     fn cover_cache_key_uses_content_hash_not_raw_pointer() {
-        // Test helper ensure_cover_cache_key distinguishes identical dims with different hashes
+        // cover_cache_key yardımcısının aynı boyutlarda farklı hash değerlerini ayırt ettiğini doğrula
         assert_ne!(cover_cache_key(111, 64, 64), cover_cache_key(222, 64, 64));
         assert_eq!(cover_cache_key(111, 64, 64), cover_cache_key(111, 64, 64));
     }

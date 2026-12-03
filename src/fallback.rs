@@ -1041,7 +1041,7 @@ mod tests {
         .unwrap();
         assert_eq!((winamp.artist.as_str(), winamp.title.as_str()), ("Barış Manço", "Gülpembe"));
 
-        // Dedicated players stay silent when WASAPI audio is inactive
+        // Özel oynatıcılar WASAPI sesi etkin değilken sessiz kalır
         assert!(
             parse_media_window(
                 &win("vlc.exe", "Sezen Aksu - Tükeneceğiz - VLC media player", true),
@@ -1067,7 +1067,7 @@ mod tests {
         .unwrap();
         assert_eq!((edge_ytm.artist.as_str(), edge_ytm.title.as_str()), ("YouTube Music", "Midnight City"));
 
-        // Muted browser tab must not trigger
+        // Sesi kapalı tarayıcı sekmesi katmanı tetiklememeli
         assert!(
             parse_media_window(
                 &win("chrome.exe", "(3) Lo-fi Beats - YouTube - Google Chrome", true),
@@ -1076,7 +1076,7 @@ mod tests {
             .is_none()
         );
 
-        // Non-media browser tab rejected even with active audio
+        // Medya dışı tarayıcı sekmesi aktif ses olsa bile reddedilmeli
         assert!(
             parse_media_window(
                 &win("chrome.exe", "GitHub Dashboard - Google Chrome", true),
@@ -1106,7 +1106,7 @@ mod tests {
         let running: HashSet<String> = ["spotify".to_string()].into_iter().collect();
         let empty_smtc = HashSet::new();
 
-        // Playing via window fallback
+        // Pencere yedeği üzerinden çalıyor
         let s1 = tracker.collect_from_observations(
             &[win("spotify.exe", "Sagopa Kajmer - Baytar", false)],
             &audio,
@@ -1120,7 +1120,7 @@ mod tests {
         assert_eq!(s1[0].artist, "Sagopa Kajmer");
         assert_eq!(s1[0].updated_order, 1);
 
-        // Paused: Spotify reverts title to "Spotify Premium" while still running
+        // Duraklatıldı: Spotify çalışırken başlığı "Spotify Premium" değerine döndürür
         let s2 = tracker.collect_from_observations(
             &[win("spotify.exe", "Spotify Premium", false)],
             &HashSet::new(),
@@ -1132,7 +1132,7 @@ mod tests {
         assert_eq!(s2[0].status, PlaybackStatus::Paused);
         assert_eq!(s2[0].title, "Baytar");
 
-        // Closed: Spotify no longer in running_families -> cleared
+        // Kapatıldı: Spotify artık running_families içinde yok -> temizlendi
         let s3 = tracker.collect_from_observations(
             &[],
             &HashSet::new(),
@@ -1142,7 +1142,7 @@ mod tests {
         );
         assert!(s3.is_empty());
 
-        // Deduplicated when SMTC covers the same family
+        // SMTC aynı uygulama ailesini kapsadığında tekilleştirilir
         let covered: HashSet<String> = ["spotify".to_string()].into_iter().collect();
         let s4 = tracker.collect_from_observations(
             &[win("spotify.exe", "Sagopa Kajmer - Baytar", true)],
@@ -1153,7 +1153,7 @@ mod tests {
         );
         assert!(s4.is_empty());
 
-        // Integration check with select_best_session
+        // select_best_session ile entegrasyon kontrolü
         let best = select_best_session(&s1, SourceFilter::AllMedia, None).unwrap();
         assert_eq!(best.title, "Baytar");
     }

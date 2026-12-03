@@ -23,7 +23,9 @@ use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
 };
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
-use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+use windows::Win32::System::Console::{
+    ATTACH_PARENT_PROCESS, AttachConsole, SetConsoleOutputCP,
+};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::HiDpi::{
@@ -425,7 +427,7 @@ unsafe extern "system" fn wnd_proc(
             return LRESULT(0);
         }
         if event == WM_RBUTTONUP {
-            // Snapshot state before calling TrackPopupMenu to prevent RefCell re-entrancy
+            // RefCell yeniden girişini önlemek için TrackPopupMenu çağrısından önce durumu anlık kopyala
             let menu_info = APP.with(|cell| {
                 cell.try_borrow().ok().and_then(|g| {
                     g.as_ref().map(|a| {
@@ -716,12 +718,13 @@ fn main() {
             "--diagnose" | "--check" => {
                 unsafe {
                     let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+                    let _ = SetConsoleOutputCP(65001);
                 }
                 let config_path = OverlayConfig::default_config_path();
                 let config = OverlayConfig::load_from_path(&config_path);
-                println!("config_path={}", config_path.display());
+                println!("yapilandirma_yolu={}", config_path.display());
                 println!(
-                    "source_filter={:?} auto_hide_on_pause={} theme={:?} scale={:?}",
+                    "kaynak_filtresi={:?} duraklatinca_gizle={} tema={:?} boyut={:?}",
                     config.source_filter, config.auto_hide_on_pause, config.theme, config.scale
                 );
                 println!("{}", run_diagnostics(config.source_filter));
@@ -730,13 +733,14 @@ fn main() {
             "--help" | "-h" => {
                 unsafe {
                     let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+                    let _ = SetConsoleOutputCP(65001);
                 }
-                println!("rs-music-overlay — click-through Now Playing HUD");
+                println!("rs-music-overlay — tıklama geçiren Şu An Çalan katmanı");
                 println!();
-                println!("Usage:");
-                println!("  rs-music-overlay.exe             Run overlay HUD");
-                println!("  rs-music-overlay.exe --diagnose  Print SMTC, WASAPI audio, and window fallback diagnostics");
-                println!("  rs-music-overlay.exe --check     Alias for --diagnose");
+                println!("Kullanım:");
+                println!("  rs-music-overlay.exe             Katmanı çalıştır");
+                println!("  rs-music-overlay.exe --diagnose  SMTC, WASAPI ses ve pencere yedeği tanılama çıktısını yazdır");
+                println!("  rs-music-overlay.exe --check     --diagnose için kısa takma ad");
                 return;
             }
             _ => {}
@@ -806,7 +810,7 @@ fn main() {
         return;
     };
 
-    // Register global hotkeys non-fatally (tray remains fully usable if claimed by another app)
+    // Genel kısayolları kritik olmayan şekilde kaydet (başka uygulama almışsa tepsi tam işlevsel kalır)
     unsafe {
         let mods = MOD_CONTROL | MOD_ALT | MOD_NOREPEAT;
         let _ = RegisterHotKey(Some(hwnd), HOTKEY_TOGGLE, mods, b'M' as u32);
@@ -845,7 +849,7 @@ fn main() {
         *cell.borrow_mut() = Some(app);
     });
 
-    // Run standard Win32 message loop
+    // Standart Win32 mesaj döngüsünü çalıştır
     unsafe {
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
@@ -854,7 +858,7 @@ fn main() {
         }
     }
 
-    // Drop AppState cleanly (joins SMTC worker, removes tray icon, frees GDI/D2D/WIC)
+    // AppState'i temizce bırak (SMTC işçisini bekler, tepsi simgesini kaldırır, GDI/D2D/WIC kaynaklarını serbest bırakır)
     APP.with(|cell| {
         *cell.borrow_mut() = None;
     });

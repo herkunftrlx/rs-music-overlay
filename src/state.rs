@@ -315,7 +315,7 @@ impl OverlayStateMachine {
             return self.hidden_snapshot();
         }
 
-        // Advance visibility phase
+        // Görünürlük aşamasını ilerlet
         let (opacity, slide_x) = match self.phase {
             VisibilityPhase::Hidden => (0.0, 0.0),
             VisibilityPhase::Showing { start_ms, from_opacity } => {
@@ -375,7 +375,7 @@ impl OverlayStateMachine {
             return self.hidden_snapshot();
         }
 
-        // Advance crossfade
+        // Çapraz geçişi (crossfade) ilerlet
         let crossfade = match self.crossfade_start_ms {
             Some(start) => {
                 let elapsed = now_ms.saturating_sub(start);
@@ -391,7 +391,7 @@ impl OverlayStateMachine {
             None => 1.0,
         };
 
-        // Advance marquee (scaled to match render.rs gap & velocity)
+        // Kayan yazıyı (marquee) ilerlet (render.rs boşluk ve hızıyla ölçekli)
         let overflow = self.title_width_px > self.slot_width_px + 1.0;
         let (marquee_active, marquee_offset_px) = if overflow
             && self.media.as_ref().is_some_and(|m| m.status == PlaybackStatus::Playing)
@@ -619,7 +619,7 @@ mod tests {
     fn tick_at_same_ms_as_show_preserves_active30hz_timer() {
         let mut sm = OverlayStateMachine::new(true);
         sm.on_media_update(Some(snap("Montagem Lunar Diamante", PlaybackStatus::Playing)), 1000);
-        // Immediate render in the exact same millisecond must NEVER kill the animation timer
+        // Aynı milisaniyedeki anlık çizim, animasyon zamanlayıcısını ASLA kapatmamalı
         let _ = sm.tick(1000, 1000);
         assert_eq!(sm.cadence(), RedrawCadence::Active30Hz);
         let next = sm.tick(1033, 1033);
@@ -645,11 +645,11 @@ mod tests {
         sm.on_media_update(Some(snap("Çok Uzun Bir Şarkı İsmi Testi", PlaybackStatus::Playing)), 0);
         let _ = sm.tick(300, 300);
         sm.set_title_overflow(400.0, 273.6);
-        // At 3000ms (1.0s past 2.0s hold), scaled speed is 32.0 * 1.2 = 38.4 px/s
+        // 3000 ms'de (2.0 sn beklemeden 1.0 sn sonra), ölçekli hız 32.0 * 1.2 = 38.4 px/sn olur
         let f_scaled = sm.tick(3000, 3000);
         assert!((f_scaled.marquee_offset_px - 38.4).abs() < 0.5);
 
-        // Switching to a short title must clear overflow immediately on frame 0
+        // Kısa bir başlığa geçildiğinde taşma durumu 0. karede hemen temizlenmeli
         sm.on_media_update(Some(snap("Kısa", PlaybackStatus::Playing)), 3500);
         let f_short = sm.tick(3500, 3500);
         assert!(!f_short.marquee_active);
@@ -662,12 +662,12 @@ mod tests {
         sm.on_media_update(Some(snap("Şarkı", PlaybackStatus::Playing)), 0);
         let _ = sm.tick(300, 300);
 
-        // Media disappears briefly -> enters FadingOut
+        // Medya kısa süreliğine kaybolur -> FadingOut aşamasına girer
         sm.on_media_update(None, 500);
         let mid_fade = sm.tick(620, 620);
         assert!(mid_fade.visible && mid_fade.opacity > 0.1 && mid_fade.opacity < 1.0);
 
-        // Paused session arrives mid-fade -> must rescue into PauseDim instead of hiding
+        // Sönme ortasında duraklatılmış oturum gelirse gizlenmek yerine PauseDim'e kurtarılmalı
         sm.on_media_update(Some(snap("Şarkı", PlaybackStatus::Paused)), 650);
         let settled = sm.tick(1000, 1000);
         assert!(settled.visible);

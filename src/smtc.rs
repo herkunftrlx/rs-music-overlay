@@ -120,7 +120,7 @@ impl SmtcWorker {
             .spawn(move || {
                 worker_loop(notify_hwnd, initial_filter, cmd_rx, snap_tx, worker_signal);
             })
-            .expect("failed to spawn smtc-worker thread");
+            .expect("smtc-worker iş parçacığı başlatılamadı");
 
         (
             Self {
@@ -1082,20 +1082,20 @@ pub fn run_diagnostics(filter: SourceFilter) -> String {
     let _com = ComMtaGuard::init();
     let mut out = String::new();
 
-    let _ = writeln!(out, "=== Spotify SMTC Preference ===");
+    let _ = writeln!(out, "=== Spotify SMTC Tercihi ===");
     match inspect_spotify_smtc_pref() {
         SpotifyPrefStatus::Enabled => {
-            let _ = writeln!(out, "status=Enabled (ui.system_media_controls_enabled=true)");
+            let _ = writeln!(out, "durum=Etkin (ui.system_media_controls_enabled=true)");
         }
         SpotifyPrefStatus::Disabled(path) => {
             let _ = writeln!(
                 out,
-                "status=DISABLED (ui.system_media_controls_enabled=false in {})",
+                "durum=DEVRE DIŞI (ui.system_media_controls_enabled=false -> {})",
                 path.display()
             );
         }
         SpotifyPrefStatus::NotConfigured => {
-            let _ = writeln!(out, "status=NotConfigured (using Spotify default)");
+            let _ = writeln!(out, "durum=Yapılandırılmamış (Spotify varsayılanı kullanılıyor)");
         }
     }
 
@@ -1108,9 +1108,9 @@ pub fn run_diagnostics(filter: SourceFilter) -> String {
 
     let mut audio_sorted: Vec<&String> = active_audio_exes.iter().collect();
     audio_sorted.sort_unstable();
-    let _ = writeln!(out, "\n=== WASAPI Active Audio Exes ({}) ===", audio_sorted.len());
+    let _ = writeln!(out, "\n=== WASAPI Aktif Ses Uygulamaları ({}) ===", audio_sorted.len());
     for exe in audio_sorted {
-        let _ = writeln!(out, "  - {exe} (family={})", app_family(exe));
+        let _ = writeln!(out, "  - {exe} (aile={})", app_family(exe));
     }
 
     let mut recency = SessionRecencyTracker::default();
@@ -1127,7 +1127,7 @@ pub fn run_diagnostics(filter: SourceFilter) -> String {
                 .ok()
                 .and_then(|s| s.SourceAppUserModelId().ok())
                 .map(|h| h.to_string_lossy())
-                .unwrap_or_else(|| "<none>".to_string());
+                .unwrap_or_else(|| "<yok>".to_string());
             let entries = collect_sessions(
                 &manager,
                 &active_audio_families,
@@ -1135,11 +1135,11 @@ pub fn run_diagnostics(filter: SourceFilter) -> String {
                 &mut seq,
                 None,
             );
-            let _ = writeln!(out, "\n=== Windows SMTC Sessions ({}, current={cur}) ===", entries.len());
+            let _ = writeln!(out, "\n=== Windows SMTC Oturumları ({}, geçerli={cur}) ===", entries.len());
             for (i, e) in entries.iter().enumerate() {
                 let _ = writeln!(
                     out,
-                    "  [{i}] app='{}' family={} status={:?} current={} audio={} thumb={} title='{}' artist='{}' pos={}ms/{}ms",
+                    "  [{i}] uygulama='{}' aile={} durum={:?} gecerli={} ses={} kapak={} baslik='{}' sanatci='{}' konum={}ms/{}ms",
                     e.raw.app_id,
                     app_family(&e.raw.app_id),
                     e.raw.status,
@@ -1155,7 +1155,7 @@ pub fn run_diagnostics(filter: SourceFilter) -> String {
             entries
         }
         None => {
-            let _ = writeln!(out, "\n=== Windows SMTC Sessions (unavailable / timed out) ===");
+            let _ = writeln!(out, "\n=== Windows SMTC Oturumları (kullanılamıyor / zaman aşımı) ===");
             Vec::new()
         }
     };
@@ -1173,7 +1173,7 @@ pub fn run_diagnostics(filter: SourceFilter) -> String {
     let (windows, running_families) = enumerate_media_windows();
     let _ = writeln!(
         out,
-        "\n=== Window Fallback Candidates (windows={}, running_families={}) ===",
+        "\n=== Pencere Yedeği Adayları (pencere={}, calisan_aile={}) ===",
         windows.len(),
         running_families.len()
     );
@@ -1185,7 +1185,7 @@ pub fn run_diagnostics(filter: SourceFilter) -> String {
         if let Some(parsed) = parse_media_window(w, has_audio) {
             let _ = writeln!(
                 out,
-                "  [MATCH] exe='{}' vis={} audio={} artist='{}' title='{}'",
+                "  [EŞLEŞME] exe='{}' gorunur={} ses={} sanatci='{}' baslik='{}'",
                 w.exe_name, w.visible, has_audio, parsed.artist, parsed.title
             );
         }
@@ -1201,12 +1201,12 @@ pub fn run_diagnostics(filter: SourceFilter) -> String {
     );
     all_raws.extend(fb_sessions);
 
-    let _ = writeln!(out, "\n=== Selection Result (filter={filter:?}) ===");
+    let _ = writeln!(out, "\n=== Seçim Sonucu (filtre={filter:?}) ===");
     match select_best_session(&all_raws, filter, None) {
         Some(best) => {
             let _ = writeln!(
                 out,
-                "winner: source={:?} app='{}' status={:?} audio={} artist='{}' title='{}'",
+                "seçilen: kaynak={:?} uygulama='{}' durum={:?} ses={} sanatci='{}' baslik='{}'",
                 best.source,
                 best.app_id,
                 best.status,
@@ -1216,7 +1216,7 @@ pub fn run_diagnostics(filter: SourceFilter) -> String {
             );
         }
         None => {
-            let _ = writeln!(out, "winner: <none>");
+            let _ = writeln!(out, "seçilen: <yok>");
         }
     }
 
@@ -1293,7 +1293,7 @@ mod tests {
             0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
             0, 0, 0, 0, 0, 0, 0, 0, 10, 20, 200, 0,
         ];
-        let decoded = decode_image_bytes_wic(&bmp).expect("valid 1x1 BMP must decode");
+        let decoded = decode_image_bytes_wic(&bmp).expect("geçerli 1x1 BMP çözümlenebilmeli");
         assert_eq!((decoded.width, decoded.height), (1, 1));
         assert_eq!(&decoded.pixels, &[200, 20, 10, 255]);
     }
@@ -1372,7 +1372,7 @@ mod tests {
         let ts1 = resolve_timeline_timestamp(stale_ticks, prev_paused, resumed, 160_000);
         assert_eq!(ts1, 160_000);
 
-        // Next poll while Playing with same stale ut_ms must keep 160_000 and not regress to 90_000
+        // Playing sırasında aynı bayat ut_ms değeriyle sonraki yoklamada 90_000'a geri düşmemeli, 160_000 korunmalı
         let prev_playing = Some(("Spotify.exe", "Track", 30_000u64, PlaybackStatus::Playing, ts1));
         let ts2 = resolve_timeline_timestamp(stale_ticks, prev_playing, resumed, 161_000);
         assert_eq!(ts2, 160_000);
@@ -1383,12 +1383,12 @@ mod tests {
         let mut tracker = SessionRecencyTracker::default();
         let mut seq = 0u64;
 
-        // Tick 1: Chrome is playing at index 0, Spotify is paused at index 1
+        // Adım 1: 0. indekste Chrome çalıyor, 1. indekste Spotify duraklatılmış
         let c1 = tracker.record("chrome.exe", PlaybackStatus::Playing, "Video", 100, &mut seq);
         let s1 = tracker.record("spotify.exe", PlaybackStatus::Paused, "Song", 50, &mut seq);
         assert!(c1 > s1);
 
-        // Tick 2: Spotify resumes Playing (still at index 1); must outrank Chrome
+        // Adım 2: Spotify çalmaya devam ediyor (hâlâ 1. indekste); Chrome'u geçmeli
         let c2 = tracker.record("chrome.exe", PlaybackStatus::Playing, "Video", 100, &mut seq);
         let s2 = tracker.record("spotify.exe", PlaybackStatus::Playing, "Song", 50, &mut seq);
         assert_eq!(c2, c1);
