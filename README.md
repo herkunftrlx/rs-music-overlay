@@ -14,6 +14,8 @@
 [![Anti-Cheat Safe](https://img.shields.io/badge/Oyun_Enjeksiyonu-Yok_(%25100_Güvenli)-blueviolet)](#%EF%B8%8F-mimari)
 [![License](https://img.shields.io/badge/Lisans-MIT-blue.svg)](LICENSE)
 
+> **English overview:** Ultra-light (~686 KB), 100% click-through, non-focus-stealing Windows 11 Now Playing HUD written in pure Rust. Uses software Direct2D + DirectWrite + WIC over `UpdateLayeredWindow` (`ULW_ALPHA`) with native SMTC and WASAPI/window-title fallback — zero DLL/DirectX injection, anti-cheat and Instant Replay safe.
+
 Windows 11 için saf Rust ile yazılmış, (~686 KB) ultra hafif, **%100 tıklama geçiren (*click-through*)** ve **asla odak çalmayan** sağ üst **"Şu An Çalan"** bilgi katmanı (HUD).
 
 **Çerçevesiz Tam Ekran (Borderless Windowed) oyunlar** ve **ekran kaydı / Anında Yeniden Oynatma klipleri** (NVIDIA App Masaüstü Yakalama, OBS Ekran Yakalama) için özel olarak tasarlandı. Maç ortasında yanlışlıkla bir tıklamayı yutmadan, pencere odağını çalmadan veya oyun süreçlerine DLL enjekte etmeden aktif şarkıyı köşede şık ve temiz biçimde gösterir.
